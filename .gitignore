@@ -1,0 +1,39 @@
+# Local project data (excluded from git)
+target/
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# Python / uv (keep uv.lock tracked)
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+dist/
+build/
+
+# Node / Vite / React
+node_modules/
+frontend/dist/
+frontend/dist-ssr/
+.vite/
+*.tsbuildinfo
+npm-debug.log*
+*.local
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+Desktop.ini
+.idea/
+.vscode/
+*.swp
+*.swo
