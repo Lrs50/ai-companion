@@ -11,6 +11,7 @@
 ## 2. Simplicity & Scope
 - **Default to the simplest approach** that solves the current problem. Avoid speculative abstractions, premature wrappers, or extra dependencies.
 - Keep changes scoped to the task. Note unrelated tech debt rather than refactoring it silently.
+- **No top-of-file comments:** Do not add comments or header docstrings at the top of source files.
 
 ## 3. Verification Loop (Required Before Finishing)
 1. **Reproduce first:** For bug fixes, write or run a failing test before changing implementation code.
@@ -20,3 +21,7 @@
 ## 4. Escapes & Escalation (Twice Rule)
 - **No escape hatches:** Do not add `# type: ignore`, `# noqa`, `@ts-ignore`, or `any` to silence checks. Fix the root issue.
 - **Twice Rule:** The second time a mistake or review correction happens, encode it as a Ruff/ESLint rule, `import-linter` contract, or test invariant—do not expand this file.
+
+## 5. Git & Commits
+- Work on `master` by default; do not create branches or run `git commit` unless explicitly asked or agreed by the user.
+- At the end of each task, provide the exact `git add <files>` and Conventional Commit (`feat:`, `fix:`, `docs:`, `chore:`, `refactor:`, `test:`) `git commit -m "..."` commands for the user to run.
