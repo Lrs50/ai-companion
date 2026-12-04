@@ -1,12 +1,15 @@
 # AGENTS.md
 
 ## 1. Architecture & Boundaries
-- `backend/src/ai_companion/domain/` — Pure business logic, schemas, and core models. Zero I/O, zero framework imports.
-- `backend/src/ai_companion/adapters/` — External integrations (LLMs, DB, HTTP, filesystem, tools).
-- `backend/src/ai_companion/entrypoints/` — API routes, WebSockets, and CLI commands.
+- `backend/src/ai_companion/domain/` — Pure business logic, schemas, Extension SDK contracts, and `Protocol` ports. Zero I/O, zero framework imports.
+- `backend/src/ai_companion/services/` — Thin use-case orchestration (auth, dashboard, extensions, chat, heartbeat). Depends only on `domain/`.
+- `backend/src/ai_companion/adapters/` — External integrations (SQLAlchemy DB, Pi RPC, MCP, HTTP, crypto). Depends only on `domain/`.
+- `backend/src/ai_companion/entrypoints/` — Thin delivery shells (FastAPI routes, SSE/WS, scheduler, CLI) and wiring.
+- `extensions/<name>/` — Self-contained vertical slices (`manifest.json`, `extension.py`, `assets/`, optional `frontend/`). Backend extension code may import only `ai_companion.domain`.
 - `frontend/` — Vite + React + TypeScript (`npm`) UI. Talks to `backend/` only via its API.
+- `docs/` — Project specs (`design.md`, `architecture.md`, `ideas.md`).
 - `target/` — Gitignored local data, DBs, and scratch files. Never commit `target/` or `.env`.
-- Backend layer boundaries are enforced mechanically by `import-linter` (`backend/pyproject.toml`). Never bypass layer contracts.
+- Backend and extension layer boundaries are enforced mechanically by `import-linter` (`backend/pyproject.toml`). Never bypass layer contracts.
 
 ## 2. Simplicity & Scope
 - **Default to the simplest approach** that solves the current problem. Avoid speculative abstractions, premature wrappers, or extra dependencies.

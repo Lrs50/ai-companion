@@ -1,59 +1,57 @@
 ---
-title: Product & Architecture Ideas
+name: ai-companion-ideas
+description: Exploratory product concepts, companion experience ideas, planned integrations, and post-MVP scaling paths for AI Companion.
 status: working-draft
-related: docs/design.md
+related:
+  - docs/design.md
+  - docs/architecture.md
 ---
 
-# Product & Architecture Ideas
+# Product & Future Ideas
 
-Product vision, companion mechanics, architecture choices, and integration notes for **ai-companion**. Visual identity and UI rules live in [design.md](design.md).
-
----
-
-## 1. Core Vision
-
-- **Extension-first desktop dashboard:** Starts nearly empty; users assemble their workspace from integration widgets (Hevy, Calendar, Galaxy Watch, Email, Memory) and custom user cards (notes, checklists, links, personal metrics), organized into topic tabs (`Home`, `Fitness`, `Work`, `+`).
-- **"The Dashboard Is the Cat's Home":** A detached animated pixel-art companion (v1: a **black cat**) inhabits the dashboard—moving calmly across home spots, unlocking new states from extensions, talking via a click-to-open cartoon speech box, and surfacing proactive desktop nudges.
+Exploratory product concepts, companion experience ideas, upcoming integrations, and post-MVP scaling paths for **ai-companion**. Approved system rules live in [architecture.md](architecture.md); visual identity lives in [design.md](design.md).
 
 ---
 
-## 2. Architecture (Path B: Python Backend + `pi.dev` RPC)
+## 1. Product Experience & Companion Concepts
 
-- **Python `backend/`:** Owns integration sync, SQLite storage (`target/`), deterministic baselines and World State snapshots, heartbeat scheduling, interruption guardrails, and REST + WebSocket/SSE APIs—strictly respecting the `domain/` → `adapters/` → `entrypoints/` boundaries in `AGENTS.md`.
-- **`pi.dev` (`pi --mode rpc`) behind `adapters/`:** Acts as the reasoning and conversation runtime while keeping `domain/` pure, framework-free Python.
-- **Tools & memory boundary:** Expose Python data/nudge tools to Pi via a local **MCP server** (avoiding duplicated TS integration code). Give Pi a sandboxed `target/memory/` markdown folder (`PROFILE.md`, `PREFERENCES.md`, `OBSERVATIONS.md`, `HEARTBEAT.md`) and disable arbitrary shell tools (`bash`) to mitigate prompt injection from external data like email.
-
----
-
-## 3. Proactive Intelligence (Useful Without Being Noisy)
-
-- **Distill before prompting:** Deterministic `domain/` code computes rolling baselines and deltas (typical workout schedule, 14-day sleep average vs. last night, days since last lift, upcoming key events). Pi sees a compact **World State** and calls query tools only when deeper detail is needed—enabling cross-source insights (e.g., poor sleep + usual morning lift → lighter session or rest day).
-- **Heartbeat + `HEARTBEAT_OK` suppression:** Periodic checks (e.g., hourly) start with a zero-token deterministic diff check. If nothing changed, skip the LLM. When Pi evaluates `HEARTBEAT.md`, most ticks resolve silently (`HEARTBEAT_OK`) or only update the cat's ambient mood/perch.
-- **Deterministic Interruption Gate (`domain/`):**
-  - Hard guardrails: quiet hours (night + calendar Focus/Meeting blocks), daily popup budget, per-topic cooldowns, and deduplication.
-  - 3 delivery tiers: `ambient` (silent sprite/perch update), `gentle` (toast subject to budget/cooldown), `important` (time-sensitive insight allowed to bypass cooldown, e.g., key meeting in 30m).
-- **Adaptive learning from feedback:** Log `Engaged`, `Dismissed`, `Ignored`, and `Less like this` on nudges to:
-  1. *Adjust pacing deterministically* (dismissals stretch cooldowns and raise thresholds).
-  2. *Learn topic preferences* in memory (stop nudging categories the user repeatedly dismisses).
-- **Draft-first nudges:** Suggest concrete next steps (*"Slept 5h + usual Push Day — want a lighter 30m routine?"*) instead of bare status alerts (*"You slept 5h"*).
+- **"The Dashboard Is the Cat's Home":** The companion inhabits an empty-by-default desktop workspace organized into user-created topic tabs (`Home`, `Fitness`, `Work`, `+`).
+- **Named Home Spots (Perches):**
+  - `skyline_ledge` — watching the city skyline and continuous sun/moon celestial arc.
+  - `cozy_corner` — compact bottom-right cushion + tiny desk lamp that turns on at dusk/night.
+  - `card_edge` — casually perching on top of a relevant widget card (e.g., atop Hevy after a logged workout, or Calendar before a meeting).
+- **Swappable Companion Packs:** v1 ships with the Black Cat behind a simple pack manifest (`sprites`, `states`, `portraits`, optional tone config) so users can swap to other pets later without refactoring.
+- **Core + Extension Pet States:** Built-in states (`idle`, `walking`, `alert`, `thinking`, `happy`, `sleeping`, `watching_city`) expanded by extensions (`hevy:workout`, `watch:sleepy_coffee`, `calendar:meeting_soon`, `email:mail`).
+- **Click-to-Talk Dialogue & Memory Widget:** Clicking the cat opens its floating cartoon speech box (quick-reply chips, inline reply, expandable thread); a companion memory widget lets users directly inspect and edit their `user_memories` preferences and learned habits.
+- **Living Time-of-Day Controls:** Continuous sun/moon arc tied to local clock time, plus a Settings preview scrubber and optional phase pinning (e.g., pin permanent Golden Hour).
 
 ---
 
-## 4. Companion Mechanics & Living Atmosphere
+## 2. Proactive Companion Intelligence Ideas
 
-- **Swappable companion packs:** Package the companion behind a simple asset/manifest contract (`sprites`, `states`, `portraits`, optional tone config) so future pets drop in alongside the default Black Cat without refactoring.
-- **Core + extension states:** Built-in states (`idle`, `walking`, `alert`, `thinking`, `happy`, `sleeping`, `watching_city`) plus extension-contributed states (`hevy:workout`, `watch:sleepy_coffee`, `calendar:meeting_soon`, `email:mail`), each declaring a core fallback state.
-- **Named home spots:** `skyline_ledge` (watching the city/sky), `cozy_corner` (bottom-right cushion + night lamp), and `card_edge` (perching atop a relevant card such as Hevy or Calendar).
-- **Editable memory widget:** Expose learned profile facts, preferences, and interaction habits directly on the dashboard so the user can inspect and edit them.
-- **Continuous celestial arc:** Sun and moon position computed from local clock time across the panoramic skyline, with a Settings time-scrubber and optional phase pinning (e.g., pin Golden Hour).
+- **Cross-Source Synthesis:** Combine signals across extensions rather than surfacing single-source status dumps (e.g., poor sleep + usual morning lift → suggest caffeine, a lighter 30-minute session, or a rest day; long sedentary stretch → suggest stepping outside; key meeting ahead → offer a prep checklist).
+- **Draft-First Actionable Nudges:** Present a concrete next step (*"Want a lighter 30m push routine?"*) instead of a bare observation (*"You slept 5h"*).
+- **Adaptive Feedback Learning:** Use logged `companion_events` feedback in two loops:
+  1. *Deterministic pacing:* Repeated dismissals stretch cooldowns and raise interruption thresholds.
+  2. *Topic memory:* Periodically summarize which categories the user engages with vs. dismisses into `user_memories` so suggestions get sharper over time.
 
 ---
 
-## 5. Integrations & Delivery Path
+## 3. Planned Integrations & Custom Cards
 
-- **Hevy (first integration):** REST API key auth; workouts, volume, muscle splits, streaks; unlocks `hevy:workout`.
-- **Calendar & Email:** Schedule timeline, pre-meeting prep nudges, priority inbox digest.
-- **Galaxy Watch (future bridge):** Samsung Health lacks an open personal web REST API; plan to bridge via Android **Health Connect** (sync app or Home Assistant).
-- **Desktop notifications:**
-  - *Phase 1:* Browser Web Notifications API over WebSocket/SSE with the cat's pixel portrait (click focuses dashboard + opens speech box with context).
-  - *Phase 2 (optional later):* Wrap the Vite/React app in **Tauri** for a lightweight Windows tray daemon and corner overlay when the browser is closed.
+- **Hevy (first extension):** API-key sync of workouts, sets, volume, muscle splits, and streaks; unlocks `hevy:workout` and multiple default widgets (`hevy.streak`, `hevy.weekly_volume`, `hevy.muscle_split`, `hevy.recent_workouts`).
+- **Calendar & Email:** Daily timeline, pre-meeting prep nudges, priority inbox digest.
+- **Galaxy Watch:** Samsung Health lacks an open personal web REST API; explore bridging via Android **Health Connect** (sync app or Home Assistant).
+- **User-Created Custom Cards:** Notes, checklists, bookmarks—and later, no-code custom KPI/chart cards bound directly to any extension's declared `data_capabilities`.
+
+---
+
+## 4. Future Delivery & SaaS Scaling Ideas
+
+- **Desktop Notifications Progression:**
+  - *Phase 1:* Browser Web Notifications API over SSE/WS with the cat's pixel portrait (click focuses the dashboard and opens the speech box with context).
+  - *Phase 2:* Wrap the Vite/React app in **Tauri** for a lightweight Windows tray daemon and corner desktop overlay when the browser is closed.
+- **Auth Upgrades:** Layer Google/GitHub OAuth, Passkeys, or external IAM on top of the existing `users` + `get_current_user()` boundary.
+- **Database Scale-Up (PostgreSQL):** Enable Row-Level Security (`RLS`) on `user_id`, `JSONB` indexes and table partitioning on `extension_records`, and `pgvector` if semantic memory retrieval is ever needed.
+- **Multi-User Agent Scale-Up:** Swap or scale the `AgentRunner` adapter via a distributed job queue (ARQ/Temporal), direct async LLM gateway (e.g., LiteLLM) for zero subprocess RAM overhead, or isolated containerized Pi workers.
+- **Public Extension Packaging:** Once internal extensions prove the SDK contract, optionally publish the Extension SDK as an external package/template for third-party or community extensions.
