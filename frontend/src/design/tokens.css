@@ -1,0 +1,141 @@
+@import "tailwindcss";
+
+:root {
+  --color-bg-canvas: #191514;
+  --color-bg-surface: #221d1c;
+  --color-bg-elevated: #2a2422;
+  --color-bg-inset: #151211;
+  --color-bg-hover: #2e2725;
+  --color-bg-scrim: rgba(10, 7, 6, 0.64);
+  --color-border-default: #3a322f;
+  --color-border-subtle: #2c2624;
+  --color-border-strong: #807168;
+  --color-border-focus: #e8a849;
+  --color-text-primary: #f4ede2;
+  --color-text-secondary: #b0a396;
+  --color-text-muted: #9b8d81;
+  --color-text-on-accent: #191514;
+  --color-accent-primary: #e8a849;
+  --color-accent-hover: #f0b862;
+  --color-accent-muted: rgba(232, 168, 73, 0.14);
+  --color-status-positive: #89b28c;
+  --color-status-positive-muted: rgba(137, 178, 140, 0.14);
+  --color-status-warm: #e2895e;
+  --color-status-warm-muted: rgba(226, 137, 94, 0.14);
+  --color-status-danger: #e68686;
+  --color-status-danger-muted: rgba(230, 134, 134, 0.14);
+  --color-chart-series-4: #9c89b8;
+
+  --sky-morning-top: #8eb8d4;
+  --sky-morning-horizon: #e7dec8;
+  --sky-day-top: #6a9ac4;
+  --sky-day-horizon: #c9d8e0;
+  --sky-golden-top: #4f3b52;
+  --sky-golden-mid: #e2895e;
+  --sky-golden-horizon: #f2be66;
+  --sky-dusk-top: #1e223d;
+  --sky-dusk-horizon: #69465e;
+  --sky-night-top: #111529;
+  --sky-night-horizon: #1e2542;
+
+  --type-sans: "Plus Jakarta Sans", "Inter", system-ui, -apple-system, sans-serif;
+  --type-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --space-viewport-pad: 12px;
+  --space-grid-gutter: 10px;
+  --space-card-pad: 12px;
+  --space-topbar-height: 36px;
+  --space-skyline-height: 128px;
+  --space-skyline-compact-height: 36px;
+  --space-widget-header-height: 32px;
+
+  --radius-xs: 2px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+
+  --elevation-card: none;
+  --elevation-overlay: 0 8px 24px rgba(10, 7, 6, 0.45);
+  --elevation-toast: 0 10px 28px rgba(10, 7, 6, 0.55);
+
+  --z-canvas: 0;
+  --z-grid: 10;
+  --z-skyline: 20;
+  --z-topbar: 30;
+  --z-companion: 40;
+  --z-speech-box: 50;
+  --z-drawer: 60;
+  --z-toast: 70;
+  --z-modal: 80;
+
+  --motion-fast: 120ms;
+  --motion-base: 180ms;
+  --motion-slow: 300ms;
+  --motion-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+
+  --pixel-icon: 64px;
+  --pixel-icon-display: 24px;
+  --pixel-sprite: 64px;
+  --pixel-portrait: 64px;
+}
+
+@theme {
+  --color-canvas: var(--color-bg-canvas);
+  --color-surface: var(--color-bg-surface);
+  --color-elevated: var(--color-bg-elevated);
+  --color-inset: var(--color-bg-inset);
+  --color-hover: var(--color-bg-hover);
+  --color-border-default: var(--color-border-default);
+  --color-border-subtle: var(--color-border-subtle);
+  --color-border-strong: var(--color-border-strong);
+  --color-border-focus: var(--color-border-focus);
+  --color-ink-primary: var(--color-text-primary);
+  --color-ink-secondary: var(--color-text-secondary);
+  --color-ink-muted: var(--color-text-muted);
+  --color-ink-on-accent: var(--color-text-on-accent);
+  --color-accent: var(--color-accent-primary);
+  --color-accent-hover: var(--color-accent-hover);
+  --color-positive: var(--color-status-positive);
+  --color-warm: var(--color-status-warm);
+  --color-danger: var(--color-status-danger);
+  --font-sans: var(--type-sans);
+  --font-mono: var(--type-mono);
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  background-color: var(--color-bg-canvas);
+  color: var(--color-text-primary);
+}
+
+body {
+  font-family: var(--type-sans);
+  font-size: 13px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.pixelated {
+  image-rendering: pixelated;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-border-focus);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
