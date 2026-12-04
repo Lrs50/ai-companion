@@ -82,8 +82,9 @@ motion:
 pixel:
   rendering: "pixelated"
   scaling: "integer-only"
-  icon: "16px"
-  sprite: "48px"
+  icon: "64px"
+  icon-display: "24px"
+  sprite: "64px"
   portrait: "64px"
 ---
 
@@ -179,7 +180,7 @@ Use `type.sans` for all UI and dialogue, and `type.mono` for clocks, tags, and t
   - *Quick-reply chip (`radius.sm`, `type.caption`):* `color.bg-surface` + `1px solid color.border-strong`; hover `color.border-focus` + `color.text-primary`.
 - **Shared Widget Card Shell (`radius.md`, `space.card-pad`, `elevation.card`):**
   - `color.bg-surface` + `1px solid color.border-default`.
-  - Header (`≤space.widget-header-height`): `pixel.icon` + `type.title` left; muted metadata or hover-only actions right.
+  - Header (`≤space.widget-header-height`): `pixel.icon` (displayed at `pixel.icon-display`) + `type.title` left; muted metadata or hover-only actions right.
   - Charts: clean SVG/Canvas using strictly `color.accent-primary`, `color.status-positive`, `color.status-warm`, `color.chart-series-4`, and `color.border-subtle` gridlines.
   - Required states: `ready`, `loading` (`color.bg-elevated`/`color.bg-hover` skeleton pulse), `empty` (`color.text-muted` 1-line prompt), `stale` (`color.text-muted` timestamp), `error` (`color.status-danger-muted` banner with `1px solid color.status-danger` + retry).
 - **Companion Sprite & Speech Box:**
@@ -213,7 +214,7 @@ Built desktop-first (`1024px–2560px`, full-bleed on ultrawide) with tight spac
 
 - **Motion:** Apply `motion.ease-out` across all UI transitions—`motion.fast` for hover/border feedback, `motion.base` for speech box/popovers, `motion.slow` for drawers. Keep companion sprites calm (gentle breathing, occasional blink/tail flick, unhurried moves).
 - **Reduced motion:** Honor `@media (prefers-reduced-motion: reduce)`—hold a clean static idle sprite frame and replace slides/scales with opacity fades.
-- **Pixel art (`pixel.*`):** Enforce `image-rendering: pixelated` with **integer scaling only (`1×`, `2×`, `3×`)** across `pixel.icon`, `pixel.sprite`, `pixel.portrait`, and skyline tiles. Zero mixed pixel densities ("mixels").
+- **Pixel art (`pixel.*`):** Source all pixel assets on a unified `64×64` grid (`pixel.icon`, `pixel.sprite`, `pixel.portrait`). Enforce `image-rendering: pixelated` with **integer scaling (`1×`, `2×`, `3×`)** on sprites, portraits, props, and skyline tiles; render `pixel.icon` with bold silhouettes so it stays crisp at `pixel.icon-display` (`24px` headers / `32px` drawers) as well as full `64px`. Zero mixed pixel densities ("mixels").
 - **Accessibility:** Maintain WCAG AA contrast (`≥4.5:1` for all text tokens including `color.text-muted` and status text on `-muted` tints; `≥3:1` for `color.border-strong`, focus rings, and icons), and enforce `≥32×32px` desktop hit targets (`44×44px` on touch).
 
 ---

@@ -1,0 +1,111 @@
+{
+  "id": "black-cat",
+  "name": "Black Cat",
+  "frame_width": 64,
+  "frame_height": 64,
+  "baseline_y": 60,
+  "idle_variations": {
+    "min_interval_seconds": 45,
+    "max_interval_seconds": 120,
+    "choices": [
+      {
+        "state": "idle_stretch",
+        "weight": 0.4
+      },
+      {
+        "state": "idle_groom",
+        "weight": 0.35
+      },
+      {
+        "state": "idle_play",
+        "weight": 0.25
+      }
+    ]
+  },
+  "states": {
+    "idle": {
+      "sprite": "idle.png",
+      "frames": 6,
+      "fps": 3,
+      "loop": true
+    },
+    "idle_stretch": {
+      "sprite": "idle_stretch.png",
+      "frames": 6,
+      "fps": 6,
+      "loop": false
+    },
+    "idle_play": {
+      "sprite": "idle_play.png",
+      "frames": 6,
+      "fps": 7,
+      "loop": false
+    },
+    "idle_groom": {
+      "sprite": "idle_groom.png",
+      "frames": 6,
+      "fps": 5,
+      "loop": false
+    },
+    "walking": {
+      "sprite": "walking.png",
+      "frames": 6,
+      "fps": 8,
+      "loop": true
+    },
+    "jumping": {
+      "sprite": "jumping.png",
+      "frames": 4,
+      "fps": 10,
+      "loop": false
+    },
+    "landing": {
+      "sprite": "landing.png",
+      "frames": 4,
+      "fps": 10,
+      "loop": false
+    },
+    "talking": {
+      "sprite": "talking.png",
+      "frames": 4,
+      "fps": 7,
+      "loop": true
+    },
+    "alert": {
+      "sprite": "alert.png",
+      "frames": 4,
+      "fps": 5,
+      "loop": true
+    },
+    "thinking": {
+      "sprite": "thinking.png",
+      "frames": 4,
+      "fps": 4,
+      "loop": true
+    },
+    "happy": {
+      "sprite": "happy.png",
+      "frames": 4,
+      "fps": 5,
+      "loop": true
+    },
+    "sleeping": {
+      "sprite": "sleeping.png",
+      "frames": 4,
+      "fps": 2,
+      "loop": true
+    },
+    "watching_city": {
+      "sprite": "watching_city.png",
+      "frames": 4,
+      "fps": 3,
+      "loop": true
+    }
+  },
+  "portraits": {
+    "idle": "portraits/idle.png",
+    "alert": "portraits/alert.png",
+    "happy": "portraits/happy.png",
+    "sleepy": "portraits/sleepy.png"
+  }
+}
