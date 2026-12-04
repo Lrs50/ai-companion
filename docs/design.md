@@ -53,7 +53,7 @@ space:
   grid-gutter: "10px"
   card-pad: "12px"
   topbar-height: "36px"
-  skyline-height: "88px"
+  skyline-height: "128px"
   skyline-compact-height: "36px"
   widget-header-height: "32px"
 radius:
@@ -195,7 +195,7 @@ Use `type.sans` for all UI and dialogue, and `type.mono` for clocks, tags, and t
 
 Built desktop-first (`1024px–2560px`, full-bleed on ultrawide) with tight space discipline:
 
-- **Chrome budget:** `space.topbar-height` top bar + `space.skyline-height` skyline (`space.skyline-compact-height` compact mode) keeps **≥85% of viewport height** for widgets.
+- **Chrome budget:** `space.topbar-height` top bar + `space.skyline-height` panoramic wooden window (`space.skyline-compact-height` compact mode) keeps **≥84% of a 1080p viewport** for widgets.
 - **Full-width 12-column grid:** Spans `100%` width (`space.viewport-pad` outer padding, `space.grid-gutter` gaps). Never reserve blank columns for the companion, speech box, or compact corner prop (`≤64×48px`).
 - **Typical card footprints:** KPI (`2×1` or `3×1`, `72–84px` tall), Chart/Feed (`4×2` or `6×2`), Timeline/List (`4×3` or `6×3`).
 - **Empty canvas & drawers:** Subtle `1px` `color.border-subtle` dot grid (`24px` pitch) with one centered `1px dashed color.border-strong` starter slot; slide-over drawers float right at `340px–380px` (`elevation.overlay`).
