@@ -1,7 +1,6 @@
 set windows-shell := ["powershell.exe", "-NoLogo", "-Command"]
 
-# Run all deterministic checks (backend + frontend once scaffolded)
-verify: verify-backend
+verify: verify-backend verify-frontend
 
 verify-backend:
     cd backend; uv run ruff check .
@@ -9,3 +8,19 @@ verify-backend:
     cd backend; uv run lint-imports
     cd backend; uv run mypy src tests
     cd backend; uv run pytest -q
+
+verify-frontend:
+    cd frontend; npm run lint
+    cd frontend; npm run typecheck
+    cd frontend; npm run build
+
+run:
+    cd frontend; npx concurrently -k -n API,WEB -c yellow,green \
+        "uv run --directory ../backend uvicorn ai_companion.entrypoints.api:app --reload --port 8000" \
+        "npm run dev"
+
+dev-backend:
+    cd backend; uv run uvicorn ai_companion.entrypoints.api:app --reload --port 8000
+
+dev-frontend:
+    cd frontend; npm run dev
