@@ -20,6 +20,7 @@
 1. **Reproduce first:** For bug fixes, write or run a failing test before changing implementation code.
 2. **Run deterministic checks:** `just verify` (lint, format, strict typecheck, layer contracts, tests).
 3. **Verify runtime behavior:** Static checks alone are not proof—exercise the affected endpoint/UI/CLI with realistic input and include the command and result in your summary.
+4. **Inspect frontend visually:** For any frontend change, follow the `frontend-visual-inspection` skill—open the running app in the browser and verify computed element geometry, zero clipping/overflow, zoomed close-ups of changed visuals/pixel art, interactive states, and console/network health before finishing.
 
 ## 4. Escapes & Escalation (Twice Rule)
 - **No escape hatches:** Do not add `# type: ignore`, `# noqa`, `@ts-ignore`, or `any` to silence checks. Fix the root issue.
