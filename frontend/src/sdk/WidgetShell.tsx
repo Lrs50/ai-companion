@@ -1,0 +1,119 @@
+import type { ReactNode } from "react";
+import { GripVertical, X } from "lucide-react";
+import { PixelIcon } from "./PixelIcon";
+
+export type WidgetStatus = "ready" | "loading" | "empty" | "stale" | "error";
+
+interface WidgetShellProps {
+  title: string;
+  iconSrc: string;
+  status?: WidgetStatus;
+  metaText?: string;
+  errorMessage?: string;
+  emptyMessage?: string;
+  onRetry?: () => void;
+  customizeMode?: boolean;
+  onRemove?: () => void;
+  headerActions?: ReactNode;
+  children?: ReactNode;
+}
+
+export function WidgetShell({
+  title,
+  iconSrc,
+  status = "ready",
+  metaText,
+  errorMessage,
+  emptyMessage,
+  onRetry,
+  customizeMode = false,
+  onRemove,
+  headerActions,
+  children,
+}: WidgetShellProps) {
+  return (
+    <section
+      className={`h-full w-full flex flex-col rounded-[6px] bg-surface border overflow-hidden transition-colors duration-[120ms] ${
+        customizeMode ? "border-border-strong" : "border-border-default"
+      }`}
+    >
+      <header
+        className="flex items-center justify-between gap-2 px-3 border-b border-border-subtle shrink-0"
+        style={{ height: "var(--space-widget-header-height)" }}
+      >
+        <div className="flex items-center gap-2 min-w-0">
+          {customizeMode && (
+            <span
+              className="widget-drag-handle cursor-grab active:cursor-grabbing text-ink-muted hover:text-ink-primary flex items-center"
+              title="Drag to move card"
+              aria-label="Drag to move card"
+            >
+              <GripVertical className="w-3.5 h-3.5" />
+            </span>
+          )}
+          <PixelIcon src={iconSrc} size={24} />
+          <h2 className="text-[14px] font-semibold tracking-[-0.01em] text-ink-primary truncate">
+            {title}
+          </h2>
+        </div>
+
+        <div className="flex items-center gap-1.5 shrink-0">
+          {metaText && (
+            <span className="text-[11px] font-medium tracking-[0.02em] text-ink-muted tabular-nums">
+              {metaText}
+            </span>
+          )}
+          {headerActions}
+          {customizeMode && onRemove && (
+            <button
+              type="button"
+              onClick={onRemove}
+              aria-label={`Remove ${title}`}
+              title={`Remove ${title}`}
+              className="w-6 h-6 rounded-[4px] flex items-center justify-center text-ink-muted hover:text-danger hover:bg-hover active:scale-[0.98] transition-colors cursor-pointer"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          )}
+        </div>
+      </header>
+
+      <div className="flex-1 min-h-0 p-3 flex flex-col overflow-hidden">
+        {status === "loading" && (
+          <div className="space-y-2 animate-pulse" aria-busy="true">
+            <div className="h-3.5 w-2/3 rounded-[2px] bg-elevated" />
+            <div className="h-3.5 w-full rounded-[2px] bg-hover" />
+            <div className="h-3.5 w-4/5 rounded-[2px] bg-elevated" />
+          </div>
+        )}
+
+        {status === "error" && (
+          <div
+            className="rounded-[4px] border border-danger p-2.5 text-[12px] text-danger flex items-center justify-between gap-2"
+            style={{ backgroundColor: "var(--color-status-danger-muted)" }}
+            role="alert"
+          >
+            <span>{errorMessage ?? "Unable to load widget data."}</span>
+            {onRetry && (
+              <button
+                type="button"
+                onClick={onRetry}
+                className="px-2 py-1 rounded-[4px] bg-surface border border-border-strong text-ink-primary hover:bg-hover active:scale-[0.98] text-[12px] cursor-pointer shrink-0"
+              >
+                Retry
+              </button>
+            )}
+          </div>
+        )}
+
+        {status === "empty" && (
+          <div className="flex-1 flex items-center justify-center text-[12px] text-ink-muted text-center">
+            {emptyMessage ?? "Nothing here yet."}
+          </div>
+        )}
+
+        {(status === "ready" || status === "stale") && children}
+      </div>
+    </section>
+  );
+}

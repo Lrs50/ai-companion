@@ -52,7 +52,7 @@ space:
   viewport-pad: "12px"
   grid-gutter: "10px"
   card-pad: "12px"
-  topbar-height: "36px"
+  topbar-height: "48px"
   skyline-height: "128px"
   skyline-compact-height: "36px"
   widget-header-height: "32px"
@@ -84,7 +84,9 @@ pixel:
   scaling: "integer-only"
   icon: "64px"
   icon-display: "24px"
+  logo-display: "40px"
   sprite: "64px"
+  sprite-display: "96px"
   portrait: "64px"
 ---
 
