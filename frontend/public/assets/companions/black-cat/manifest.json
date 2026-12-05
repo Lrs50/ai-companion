@@ -1,9 +1,19 @@
 {
   "id": "black-cat",
-  "name": "Black Cat",
+  "name": "Nebi",
   "frame_width": 64,
   "frame_height": 64,
   "baseline_y": 60,
+  "grab_anchor": {
+    "x": 0.5,
+    "y": 0.05
+  },
+  "locomotion": {
+    "walk_speed_px": 76,
+    "max_hop_x": 360,
+    "max_hop_up": 320,
+    "max_hop_down": 420
+  },
   "idle_variations": {
     "min_interval_seconds": 45,
     "max_interval_seconds": 120,
@@ -100,6 +110,14 @@
       "frames": 4,
       "fps": 3,
       "loop": true
+    },
+    "grabbed": {
+      "sprite": "grabbed.png",
+      "frames": 4,
+      "fps": 5,
+      "loop": true,
+      "frame_width": 64,
+      "frame_height": 88
     }
   },
   "portraits": {
