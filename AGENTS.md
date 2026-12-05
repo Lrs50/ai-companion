@@ -15,6 +15,7 @@
 - **Default to the simplest approach** that solves the current problem. Avoid speculative abstractions, premature wrappers, or extra dependencies.
 - Keep changes scoped to the task. Note unrelated tech debt rather than refactoring it silently.
 - **No top-of-file comments:** Do not add comments or header docstrings at the top of source files.
+- **Natural user-facing copy:** Follow the `humanizer` skill for UI labels, empty states, and companion dialogue; avoid em-dash filler, forced triads, sales adjectives, and internal roadmap jargon (e.g., "Slice N").
 
 ## 3. Verification Loop (Required Before Finishing)
 1. **Reproduce first:** For bug fixes, write or run a failing test before changing implementation code.
@@ -28,4 +29,4 @@
 
 ## 5. Git & Commits
 - Work on `master` by default; do not create branches or run `git commit` unless explicitly asked or agreed by the user.
-- At the end of each task, provide the exact `git add <files>` and Conventional Commit (`feat:`, `fix:`, `docs:`, `chore:`, `refactor:`, `test:`) `git commit -m "..."` commands for the user to run.
+- At the end of each task, group related changes into logical commits and provide exact `git add <files>` and short, direct Conventional Commit (`feat:`, `fix:`, `docs:`, `chore:`, `refactor:`, `test:`) `git commit -m "..."` commands for the user to run.

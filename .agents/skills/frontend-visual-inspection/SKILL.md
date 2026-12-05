@@ -27,16 +27,23 @@ frontend change.
        font sizing applied to `body` only) so Tailwind spacing/sizing utilities
        are not silently scaled.
      - Confirm pixel-art sprites and icons render at exact intended pixel sizes
-       matching their asset/manifest dimensions (e.g., `64×64`, `24×24`), with
-       `image-rendering: pixelated` and container/spritesheet sizes derived
-       from a single `px` source of truth.
-     - Confirm structural dimensions match `docs/design.md` (e.g., `36px` top
+       matching `docs/design.md` and `manifest.json` (e.g., `40×40` brand logo,
+       `24×24` widget icons, `96×96` standard companion sprites, `96×132`
+       grabbed sprites), with `image-rendering: pixelated` and container/strip
+       sizes derived from a single `px` source of truth.
+     - Confirm cross-state proportion consistency: new or edited companion
+       animations must keep the same canonical character scale (head width and
+       line weight) as `idle`—never shrink tall/wide poses into a square box.
+     - Confirm structural dimensions match `docs/design.md` (e.g., `48px` top
        bar, `128px` skyline, expected card widths).
    - Check for overflow and clipping:
      - `document.documentElement.scrollWidth <= window.innerWidth` (no unwanted
        horizontal scrollbar).
      - Inspect child/background bounds against containers so sprites, icons, or
        labels are never silently cropped.
+     - For draggable companions, inspect a mid-drag frame to confirm the cursor
+       anchors cleanly above the head/face (`grab_anchor`) without obstructing
+       the eyes.
 
 3. **Inspect full-page AND close-up screenshots**
    - Capture a full desktop viewport screenshot (e.g., `1280×800`) to check
