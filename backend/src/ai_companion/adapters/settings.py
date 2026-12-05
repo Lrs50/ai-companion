@@ -17,6 +17,9 @@ class Settings(BaseSettings):
     app_version: str = "0.1.0"
     database_url: str = Field(default=f"sqlite+aiosqlite:///{DEFAULT_DB_PATH}")
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
+    session_cookie_name: str = "ai_companion_session"
+    session_ttl_days: int = 14
+    session_cookie_secure: bool = False
 
     @property
     def database_dialect(self) -> str:

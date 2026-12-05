@@ -24,3 +24,10 @@ dev-backend:
 
 dev-frontend:
     cd frontend; npm run dev
+
+migrate:
+    cd backend; uv run alembic upgrade head
+
+seed-dev:
+    cd backend; uv run alembic upgrade head
+    cd backend; uv run python -m ai_companion.entrypoints.cli seed-dev
