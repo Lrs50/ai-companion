@@ -3,7 +3,7 @@ from typing import Literal, Protocol
 
 from pydantic import BaseModel, Field
 
-from ai_companion.domain.companion import CompanionMood
+from ai_companion.domain.companion import CompanionMood, ThinkingEffort
 
 
 class ImageAttachment(BaseModel):
@@ -12,7 +12,16 @@ class ImageAttachment(BaseModel):
     data_base64: str = Field(min_length=4)
 
 
+class ToolSchema(BaseModel):
+    name: str
+    label: str
+    description: str
+    parameters: dict[str, object]
+
+
 AgentEventType = Literal[
+    "thinking_start",
+    "thinking_end",
     "token",
     "tool_start",
     "tool_end",
@@ -61,6 +70,8 @@ class AgentTurnRequest(BaseModel):
     user_message: str
     images: list[ImageAttachment] = Field(default_factory=list)
     web_search_enabled: bool = True
+    thinking_level: ThinkingEffort = "off"
+    tools: list[ToolSchema] = Field(default_factory=list)
 
 
 class AgentRunner(Protocol):
@@ -69,6 +80,14 @@ class AgentRunner(Protocol):
         request: AgentTurnRequest,
         tool_executor: ToolExecutor,
     ) -> AsyncIterator[AgentEvent]: ...
+    async def prewarm(
+        self,
+        *,
+        user_id: str,
+        model: str,
+        tools: list[ToolSchema],
+    ) -> None: ...
+    async def abort_turn(self, *, user_id: str) -> bool: ...
     async def shutdown(self) -> None: ...
 
 

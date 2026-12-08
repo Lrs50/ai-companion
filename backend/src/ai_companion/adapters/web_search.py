@@ -77,6 +77,7 @@ class GeminiWebSearcher:
         request_body: dict[str, object] = {
             "contents": [{"parts": [{"text": cleaned_query}]}],
             "tools": [{"google_search": {}}],
+            "generationConfig": {"thinkingConfig": {"thinkingBudget": 0}},
         }
         headers = {
             "x-goog-api-key": self._api_key,

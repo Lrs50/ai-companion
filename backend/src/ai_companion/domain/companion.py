@@ -15,6 +15,52 @@ CompanionMood = Literal[
     "talking",
 ]
 
+ThinkingEffort = Literal["off", "low", "medium"]
+
+_COMPLEXITY_KEYWORDS: tuple[str, ...] = (
+    "compare",
+    "plan",
+    "analyze",
+    "debug",
+    "strategy",
+    "pros and cons",
+    "explain why",
+    "step by step",
+    "refactor",
+    "architecture",
+    "review",
+)
+
+
+def choose_thinking_level(
+    *,
+    surface: Literal["speech_box", "chat_page"],
+    message: str,
+    has_images: bool,
+    think_deeper: bool,
+) -> ThinkingEffort:
+    if think_deeper:
+        return "medium"
+
+    stripped = message.strip()
+    lowered = stripped.lower()
+    has_complexity_signal = "\n" in stripped or any(
+        keyword in lowered for keyword in _COMPLEXITY_KEYWORDS
+    )
+
+    if surface == "speech_box":
+        if has_images or len(stripped) >= 180 or has_complexity_signal:
+            return "low"
+        return "off"
+
+    if (
+        len(stripped) >= 320
+        or (has_images and len(stripped) >= 120)
+        or (has_complexity_signal and len(stripped) >= 120)
+    ):
+        return "medium"
+    return "low"
+
 
 class CompanionSummary(BaseModel):
     id: str
@@ -67,8 +113,30 @@ def build_companion_system_prompt(
     memories_section = "\n\n".join(memory_lines) if memory_lines else "No saved memories yet."
     spaces_section = spaces_summary.strip() or "No spaces or cards yet."
 
+    format_rule = (
+        "- Reply in plain text only: no *italics*, **bold**, headings, or markdown bullets."
+        if surface == "speech_box"
+        else (
+            "- Use light markdown only when structure genuinely helps "
+            "(code, real steps, or tables)."
+        )
+    )
+    natural_writing_section = (
+        "## Natural Writing\n"
+        "- Write like a real person talking directly, rather than a chatbot or "
+        "encyclopedia entry with a quip bolted on.\n"
+        "- Do not use em dashes (—) or double-dash (--) asides; use commas, "
+        "periods, or shorter sentences instead.\n"
+        '- Avoid forced three-item lists, "not X, but Y" contrasts, staged openers '
+        '("Honestly,", "Here\'s the thing,", "Let\'s dive in"), inflated adjectives, '
+        "and tacked-on dramatic one-line closers.\n"
+        "- Vary sentence length naturally and skip re-explaining context the user already gave.\n"
+        f"{format_rule}"
+    )
+
     sections = [
         companion.personality_md.strip(),
+        natural_writing_section,
         (
             "## Current Context\n"
             f"- Companion: {companion.name}\n"

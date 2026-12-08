@@ -10,7 +10,7 @@ from ai_companion.adapters.companions import FileCompanionCatalog
 from ai_companion.adapters.db import models as _models
 from ai_companion.adapters.db.base import Base, create_engine_and_sessionmaker
 from ai_companion.adapters.events import UserEventBroker
-from ai_companion.adapters.pi_rpc import PiRpcAgentRunner
+from ai_companion.adapters.pi import PiRpcAgentRunner
 from ai_companion.adapters.security import Argon2PasswordHasher
 from ai_companion.adapters.settings import Settings
 from ai_companion.adapters.web_search import GeminiWebSearcher

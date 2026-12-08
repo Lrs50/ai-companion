@@ -31,6 +31,7 @@ from ai_companion.domain.companion import (
     CompanionMood,
     CompanionProfile,
     build_companion_system_prompt,
+    choose_thinking_level,
     should_suggest_full_chat,
 )
 from ai_companion.domain.dashboard import DashboardRepository
@@ -39,9 +40,11 @@ from ai_companion.domain.memory import MemoryRepository
 from ai_companion.domain.triggers import CardTrigger, TriggerRepository
 from ai_companion.services.actions import CompanionActionService
 from ai_companion.services.preferences import PreferencesService
-from ai_companion.services.tools import CompanionToolExecutor
+from ai_companion.services.tools import CompanionToolExecutor, get_core_tool_schemas
 
 ChatStreamEventType = Literal[
+    "thinking_start",
+    "thinking_end",
     "token",
     "tool_start",
     "tool_end",
@@ -389,6 +392,13 @@ class ChatService:
             web_search_enabled=payload.web_search,
         )
         history = [AgentHistoryItem(role=msg.role, content=msg.content) for msg in prior_messages]
+        thinking_level = choose_thinking_level(
+            surface=payload.surface,
+            message=content,
+            has_images=bool(payload.images),
+            think_deeper=payload.think_deeper,
+        )
+        tool_schemas = get_core_tool_schemas(web_search_enabled=payload.web_search)
         request = AgentTurnRequest(
             user_id=user.id,
             thread_id=thread.id,
@@ -398,6 +408,8 @@ class ChatService:
             user_message=content,
             images=payload.images,
             web_search_enabled=payload.web_search,
+            thinking_level=thinking_level,
+            tools=tool_schemas,
         )
 
         companion_tools: CompanionToolExecutor | None = None
@@ -427,7 +439,11 @@ class ChatService:
         last_emitted_signal: tuple[CompanionMood | None, str | None] = (None, None)
 
         async for agent_event in self._agent_runner.stream_turn(request, tool_executor):
-            if agent_event.type == "token":
+            if agent_event.type == "thinking_start":
+                yield ChatStreamEvent(type="thinking_start")
+            elif agent_event.type == "thinking_end":
+                yield ChatStreamEvent(type="thinking_end")
+            elif agent_event.type == "token":
                 if agent_event.text:
                     chunks.append(agent_event.text)
                     yield ChatStreamEvent(type="token", text=agent_event.text)
@@ -540,6 +556,25 @@ class ChatService:
             turn=turn,
             dashboard_mutated=dashboard_mutated,
         )
+
+    async def resolve_chat_model(self, *, user_id: str, now: datetime) -> str:
+        _, model = await self._resolve_companion_and_model(user_id=user_id, now=now)
+        return model
+
+    async def prewarm_companion(self, *, user_id: str, now: datetime) -> None:
+        if self._agent_runner is None:
+            return
+        _, model = await self._resolve_companion_and_model(user_id=user_id, now=now)
+        await self._agent_runner.prewarm(
+            user_id=user_id,
+            model=model,
+            tools=get_core_tool_schemas(web_search_enabled=True),
+        )
+
+    async def abort_turn(self, *, user_id: str) -> bool:
+        if self._agent_runner is None:
+            return False
+        return await self._agent_runner.abort_turn(user_id=user_id)
 
     async def _attach_actions_to_messages(
         self,

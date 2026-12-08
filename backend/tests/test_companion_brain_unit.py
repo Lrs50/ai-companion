@@ -25,12 +25,14 @@ from ai_companion.domain.agent import (
     AgentEvent,
     AgentTurnRequest,
     ToolExecutor,
+    ToolSchema,
     WebSearchResult,
 )
 from ai_companion.domain.auth import User
 from ai_companion.domain.chat import CreateThreadRequest, SendChatRequest
 from ai_companion.domain.companion import (
     build_companion_system_prompt,
+    choose_thinking_level,
     should_suggest_full_chat,
 )
 from ai_companion.domain.dashboard import CardConfig, ChecklistItem, DashboardCard
@@ -48,7 +50,7 @@ from ai_companion.domain.triggers import (
 from ai_companion.services.actions import CompanionActionService
 from ai_companion.services.chat import ChatService
 from ai_companion.services.preferences import PreferencesService
-from ai_companion.services.tools import CompanionToolExecutor
+from ai_companion.services.tools import CompanionToolExecutor, get_core_tool_schemas
 from ai_companion.services.triggers import TriggerService
 
 REPO_COMPANION_DIR = Path(__file__).resolve().parents[2] / "companion"
@@ -151,6 +153,8 @@ class FakeAgentRunner:
         self._delete_space_id = delete_space_id
         self.requests: list[AgentTurnRequest] = []
         self.tool_results: list[tuple[str, bool, str]] = []
+        self.prewarm_calls: list[tuple[str, str, list[ToolSchema]]] = []
+        self.aborted_users: list[str] = []
         self.shutdown_called = False
 
     async def stream_turn(
@@ -159,6 +163,10 @@ class FakeAgentRunner:
         tool_executor: ToolExecutor,
     ) -> AsyncIterator[AgentEvent]:
         self.requests.append(request)
+
+        if request.thinking_level != "off":
+            yield AgentEvent(type="thinking_start")
+            yield AgentEvent(type="thinking_end")
 
         yield AgentEvent(
             type="tool_start",
@@ -210,6 +218,19 @@ class FakeAgentRunner:
 
         yield AgentEvent(type="token", text="Added oat milk to your list ")
         yield AgentEvent(type="token", text="and staged the workspace deletion for confirmation.")
+
+    async def prewarm(
+        self,
+        *,
+        user_id: str,
+        model: str,
+        tools: list[ToolSchema],
+    ) -> None:
+        self.prewarm_calls.append((user_id, model, tools))
+
+    async def abort_turn(self, *, user_id: str) -> bool:
+        self.aborted_users.append(user_id)
+        return True
 
     async def shutdown(self) -> None:
         self.shutdown_called = True
@@ -308,6 +329,12 @@ def test_build_companion_system_prompt_and_surface_guidance() -> None:
     assert "full Chat page" in chat_prompt
     assert "Web search is enabled" in speech_prompt
     assert "Web search is disabled" in chat_prompt
+    assert "## Natural Writing" in speech_prompt
+    assert "## Natural Writing" in chat_prompt
+    assert "Do not use em dashes" in speech_prompt
+    assert "Reply in plain text only" in speech_prompt
+    assert "Reply in plain text only" not in chat_prompt
+    assert "Use light markdown only" in chat_prompt
 
     empty_prompt = build_companion_system_prompt(
         companion=nebi,
@@ -320,6 +347,73 @@ def test_build_companion_system_prompt_and_surface_guidance() -> None:
     )
     assert "No saved memories yet." in empty_prompt
     assert "No spaces or cards yet." in empty_prompt
+
+
+def test_choose_thinking_level_rules() -> None:
+    assert (
+        choose_thinking_level(
+            surface="speech_box",
+            message="Hey Nebi, what's on my list?",
+            has_images=False,
+            think_deeper=False,
+        )
+        == "off"
+    )
+    assert (
+        choose_thinking_level(
+            surface="speech_box",
+            message="What is in this photo?",
+            has_images=True,
+            think_deeper=False,
+        )
+        == "low"
+    )
+    assert (
+        choose_thinking_level(
+            surface="speech_box",
+            message="Can you compare these two tea options?",
+            has_images=False,
+            think_deeper=False,
+        )
+        == "low"
+    )
+    assert (
+        choose_thinking_level(
+            surface="chat_page",
+            message="How does my evening look?",
+            has_images=False,
+            think_deeper=False,
+        )
+        == "low"
+    )
+    assert (
+        choose_thinking_level(
+            surface="speech_box",
+            message="Quick check",
+            has_images=False,
+            think_deeper=True,
+        )
+        == "medium"
+    )
+    assert (
+        choose_thinking_level(
+            surface="chat_page",
+            message="Quick check",
+            has_images=False,
+            think_deeper=True,
+        )
+        == "medium"
+    )
+
+
+def test_get_core_tool_schemas_respects_web_search_flag() -> None:
+    with_web = get_core_tool_schemas(web_search_enabled=True)
+    without_web = get_core_tool_schemas(web_search_enabled=False)
+
+    assert len(with_web) == 20
+    assert len(without_web) == 19
+    assert "web_search" in {tool.name for tool in with_web}
+    assert "web_search" not in {tool.name for tool in without_web}
 
 
 def test_should_suggest_full_chat_heuristic() -> None:
@@ -1494,6 +1588,8 @@ async def test_chat_service_streaming_turn_and_quick_chat_deletion_guard(ctx: Un
     ]
 
     event_types = [ev.type for ev in events]
+    assert "thinking_start" in event_types
+    assert "thinking_end" in event_types
     assert "tool_start" in event_types
     assert "tool_end" in event_types
     assert "companion_signal" in event_types
@@ -1551,13 +1647,25 @@ async def test_chat_service_streaming_turn_and_quick_chat_deletion_guard(ctx: Un
     ]
     assert await ctx.dashboard_repo.get_space(ctx.user.id, old_space.id) is not None
 
-    # Verify prompt sent to FakeAgentRunner included Nebi personality, memory, and spaces
+    # Verify prompt, thinking level, and tool schemas sent to FakeAgentRunner
     assert len(runner.requests) == 1
+    assert runner.requests[0].thinking_level == "low"
+    assert len(runner.requests[0].tools) == 20
     sent_prompt = runner.requests[0].system_prompt
     assert "Nebi" in sent_prompt
     assert "Dairy-free milk" in sent_prompt
     assert 'Workspace "Home"' in sent_prompt
     assert 'Card "Groceries"' in sent_prompt
+
+    await chat_service.prewarm_companion(user_id=ctx.user.id, now=BASE_NOW)
+    assert len(runner.prewarm_calls) == 1
+    prewarm_user_id, prewarm_model, prewarm_tools = runner.prewarm_calls[0]
+    assert prewarm_user_id == ctx.user.id
+    assert prewarm_model == "gemini-flash-latest"
+    assert len(prewarm_tools) == 20
+
+    assert await chat_service.abort_turn(user_id=ctx.user.id) is True
+    assert runner.aborted_users == [ctx.user.id]
 
     # Verify "New Talk" thread was auto-titled
     refreshed_thread = await ctx.chat_repo.get_thread(

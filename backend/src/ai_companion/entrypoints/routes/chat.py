@@ -1,4 +1,5 @@
 import asyncio
+import logging
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from typing import Annotated
@@ -9,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ai_companion.adapters.events import UserEventBroker
 from ai_companion.domain.actions import CompanionActionPublic, to_public_action
+from ai_companion.domain.agent import AgentRunner, ToolSchema
 from ai_companion.domain.auth import User
 from ai_companion.domain.chat import (
     ChatMessage,
@@ -31,8 +33,59 @@ from ai_companion.entrypoints.deps import (
 )
 from ai_companion.services.actions import CompanionActionService
 from ai_companion.services.chat import ChatService, ChatStreamEvent
+from ai_companion.services.tools import get_core_tool_schemas
 
+logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/chat", tags=["chat"])
+_prewarm_tasks: set[asyncio.Task[None]] = set()
+
+
+async def _run_prewarm(
+    *,
+    runner: AgentRunner,
+    user_id: str,
+    model: str,
+    tools: list[ToolSchema],
+) -> None:
+    try:
+        await runner.prewarm(user_id=user_id, model=model, tools=tools)
+    except Exception:
+        logger.exception("Failed to prewarm companion worker for user %s", user_id)
+
+
+@router.post("/prewarm", status_code=status.HTTP_202_ACCEPTED)
+async def prewarm_companion(
+    current_user: Annotated[User, Depends(get_current_user)],
+    deps: Annotated[RuntimeDeps, Depends(get_runtime_deps)],
+) -> dict[str, str]:
+    runner = deps.agent_runner
+    if runner is not None:
+        async with deps.session_factory() as session:
+            service = build_chat_service(deps, session)
+            model = await service.resolve_chat_model(
+                user_id=current_user.id,
+                now=datetime.now(UTC),
+            )
+        task = asyncio.create_task(
+            _run_prewarm(
+                runner=runner,
+                user_id=current_user.id,
+                model=model,
+                tools=get_core_tool_schemas(web_search_enabled=True),
+            )
+        )
+        _prewarm_tasks.add(task)
+        task.add_done_callback(_prewarm_tasks.discard)
+    return {"status": "warming"}
+
+
+@router.post("/abort", status_code=status.HTTP_200_OK)
+async def abort_chat_turn(
+    current_user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[ChatService, Depends(get_chat_service)],
+) -> dict[str, bool]:
+    aborted = await service.abort_turn(user_id=current_user.id)
+    return {"aborted": aborted}
 
 
 @router.get("/messages", response_model=list[ChatMessage])

@@ -48,6 +48,7 @@ class SendChatRequest(BaseModel):
     images: list[ImageAttachment] = Field(default_factory=list)
     web_search: bool = True
     surface: Literal["speech_box", "chat_page"] = "speech_box"
+    think_deeper: bool = False
 
 
 class ChatTurnResponse(BaseModel):

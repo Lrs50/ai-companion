@@ -1,10 +1,11 @@
+import asyncio
 import json
 from collections.abc import AsyncIterator
 
 from httpx import ASGITransport, AsyncClient
 
 from ai_companion.adapters.settings import Settings
-from ai_companion.domain.agent import AgentEvent, AgentTurnRequest, ToolExecutor
+from ai_companion.domain.agent import AgentEvent, AgentTurnRequest, ToolExecutor, ToolSchema
 from ai_companion.entrypoints.api import create_app
 
 
@@ -57,6 +58,9 @@ class _ScriptedAgentRunner:
         self.delete_space_id = delete_space_id
         self.cancel_space_id = cancel_space_id
         self.requests: list[AgentTurnRequest] = []
+        self.prewarm_calls: list[tuple[str, str, list[ToolSchema]]] = []
+        self.prewarm_event = asyncio.Event()
+        self.aborted_users: list[str] = []
         self.shutdown_called = False
 
     async def stream_turn(
@@ -65,6 +69,15 @@ class _ScriptedAgentRunner:
         tool_executor: ToolExecutor,
     ) -> AsyncIterator[AgentEvent]:
         self.requests.append(request)
+
+        if request.thinking_level != "off":
+            yield AgentEvent(type="thinking_start")
+            yield AgentEvent(type="thinking_end")
+
+        if "think-only" in request.user_message:
+            yield AgentEvent(type="token", text="Thought carefully about that.")
+            yield AgentEvent(type="done")
+            return
 
         if "cancel-test" in request.user_message and self.cancel_space_id is not None:
             yield AgentEvent(
@@ -142,6 +155,20 @@ class _ScriptedAgentRunner:
         yield AgentEvent(type="token", text="Added Evening Plan ")
         yield AgentEvent(type="token", text="and staged the workspace deletion.")
         yield AgentEvent(type="done")
+
+    async def prewarm(
+        self,
+        *,
+        user_id: str,
+        model: str,
+        tools: list[ToolSchema],
+    ) -> None:
+        self.prewarm_calls.append((user_id, model, tools))
+        self.prewarm_event.set()
+
+    async def abort_turn(self, *, user_id: str) -> bool:
+        self.aborted_users.append(user_id)
+        return True
 
     async def shutdown(self) -> None:
         self.shutdown_called = True
@@ -547,5 +574,67 @@ async def test_threads_sse_stream_actions_and_user_isolation(test_settings: Sett
         assert messages[1]["role"] == "assistant"
         assert len(messages[1]["actions"]) == 2
         assert len(messages[1]["tool_badges"]) >= 1
+
+    assert runner.shutdown_called is True
+
+
+async def test_chat_prewarm_abort_and_think_deeper_streaming(test_settings: Settings) -> None:
+    runner = _ScriptedAgentRunner(card_space_id="", delete_space_id="")
+    app = create_app(test_settings, agent_runner=runner)
+
+    async with (
+        app.router.lifespan_context(app),
+        AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client,
+    ):
+        assert (await client.post("/api/chat/prewarm")).status_code == 401
+        assert (await client.post("/api/chat/abort")).status_code == 401
+
+        await _register_user(client, email="prewarm@example.com", display_name="Clara")
+
+        pref_res = await client.patch(
+            "/api/preferences",
+            json={"chat_model": "gemini-2.5-pro"},
+        )
+        assert pref_res.status_code == 200
+
+        prewarm_res = await client.post("/api/chat/prewarm")
+        assert prewarm_res.status_code == 202
+        assert prewarm_res.json() == {"status": "warming"}
+
+        await asyncio.wait_for(runner.prewarm_event.wait(), timeout=2.0)
+        assert len(runner.prewarm_calls) == 1
+        _, prewarm_model, prewarm_tools = runner.prewarm_calls[0]
+        assert prewarm_model == "gemini-2.5-pro"
+        assert len(prewarm_tools) == 20
+
+        abort_res = await client.post("/api/chat/abort")
+        assert abort_res.status_code == 200
+        assert abort_res.json() == {"aborted": True}
+        assert len(runner.aborted_users) == 1
+
+        threads = (await client.get("/api/chat/threads")).json()
+        thread_id = threads[0]["id"]
+
+        stream_res = await client.post(
+            f"/api/chat/threads/{thread_id}/stream",
+            json={
+                "content": "think-only quick note",
+                "surface": "speech_box",
+                "think_deeper": True,
+                "web_search": False,
+            },
+        )
+        assert stream_res.status_code == 200
+        sse_events = _parse_sse_events(stream_res.text)
+        event_names = [name for name, _ in sse_events]
+        assert "thinking_start" in event_names
+        assert "thinking_end" in event_names
+        assert event_names.index("thinking_start") < event_names.index("thinking_end")
+        assert event_names[-1] == "done"
+
+        assert len(runner.requests) == 1
+        assert runner.requests[0].thinking_level == "medium"
+        assert len(runner.requests[0].tools) == 19
+        assert "web_search" not in {tool.name for tool in runner.requests[0].tools}
 
     assert runner.shutdown_called is True
