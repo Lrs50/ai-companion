@@ -1,72 +1,18 @@
 import type { RefObject } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
-import { getCelestialBody, getSkyPhase, getSkyPhaseVisual } from "./celestial";
+import {
+  getCelestialBody,
+  getSkyPhase,
+  getSkyPhaseVisual,
+  HORIZONTAL_SKY_STARS,
+} from "./celestial";
+import { PixelMoon, PixelSun } from "./skyPrimitives";
 
 interface LivingSkylineProps {
   minutesOfDay: number;
   compact: boolean;
   onToggleCompact: () => void;
   sillRef: RefObject<HTMLDivElement | null>;
-}
-
-const STARS: ReadonlyArray<{ x: number; y: number; size: 2 | 4; delay: string }> = [
-  { x: 6, y: 14, size: 2, delay: "0s" },
-  { x: 13, y: 26, size: 2, delay: "1.1s" },
-  { x: 19, y: 11, size: 4, delay: "2.3s" },
-  { x: 27, y: 22, size: 2, delay: "0.7s" },
-  { x: 34, y: 15, size: 2, delay: "3.1s" },
-  { x: 43, y: 9, size: 4, delay: "1.8s" },
-  { x: 51, y: 24, size: 2, delay: "0.4s" },
-  { x: 58, y: 13, size: 2, delay: "2.7s" },
-  { x: 66, y: 19, size: 4, delay: "1.4s" },
-  { x: 74, y: 11, size: 2, delay: "3.5s" },
-  { x: 82, y: 23, size: 2, delay: "0.9s" },
-  { x: 89, y: 14, size: 4, delay: "2.1s" },
-  { x: 94, y: 27, size: 2, delay: "1.6s" },
-];
-
-function PixelSun({ warm }: { warm: boolean }) {
-  const outer = warm ? "#E2895E" : "#F2BE66";
-  const core = warm ? "#F2BE66" : "#F4EDE2";
-  return (
-    <svg
-      width="24"
-      height="24"
-      viewBox="0 0 12 12"
-      className="pixelated"
-      shapeRendering="crispEdges"
-      aria-hidden="true"
-    >
-      <rect x="4" y="1" width="4" height="10" fill={outer} />
-      <rect x="1" y="4" width="10" height="4" fill={outer} />
-      <rect x="2" y="2" width="8" height="8" fill={outer} />
-      <rect x="3" y="3" width="6" height="6" fill={core} />
-      <rect x="4" y="2" width="4" height="8" fill={core} />
-      <rect x="2" y="4" width="8" height="4" fill={core} />
-    </svg>
-  );
-}
-
-function PixelMoon() {
-  return (
-    <svg
-      width="20"
-      height="20"
-      viewBox="0 0 10 10"
-      className="pixelated"
-      shapeRendering="crispEdges"
-      aria-hidden="true"
-    >
-      <rect x="3" y="1" width="4" height="1" fill="#F4EDE2" />
-      <rect x="2" y="2" width="3" height="1" fill="#F4EDE2" />
-      <rect x="1" y="3" width="3" height="4" fill="#F4EDE2" />
-      <rect x="2" y="7" width="3" height="1" fill="#F4EDE2" />
-      <rect x="3" y="8" width="4" height="1" fill="#F4EDE2" />
-      <rect x="5" y="2" width="1" height="1" fill="#E7DEC8" />
-      <rect x="4" y="3" width="1" height="4" fill="#E7DEC8" />
-      <rect x="5" y="7" width="1" height="1" fill="#E7DEC8" />
-    </svg>
-  );
 }
 
 export function LivingSkyline({
@@ -142,7 +88,7 @@ export function LivingSkyline({
           className="absolute inset-0 pointer-events-none transition-opacity duration-[300ms]"
           style={{ opacity: visual.starOpacity }}
         >
-          {STARS.map((star, idx) => (
+          {HORIZONTAL_SKY_STARS.map((star, idx) => (
             <span
               key={idx}
               className="absolute bg-ink-primary sky-star-twinkle"

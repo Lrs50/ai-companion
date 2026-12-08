@@ -2,7 +2,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   type CardConfig,
   type CardLayoutItem,
-  type ChatMessage,
   type CoreWidgetId,
   createCard,
   createSpace,
@@ -11,28 +10,39 @@ import {
   deleteCard,
   deleteSpace,
   fetchCards,
-  fetchChatMessages,
+  fetchCompanionManifest,
   fetchMe,
   fetchMemories,
+  fetchPreferences,
   fetchSpaces,
   logoutUser,
   renameSpace,
   saveMemory,
   saveSpaceLayout,
-  sendChatMessage,
   updateCard,
   type User,
   type UserMemory,
-} from "./api/client";
+} from "./api";
 import { AuthScreen } from "./features/auth/AuthScreen";
+import { ChatPage } from "./features/chat/ChatPage";
+import { useCompanionChat } from "./features/chat/useCompanionChat";
 import { CompanionOverlay } from "./features/companion/CompanionOverlay";
-import type { CompanionStateName } from "./features/companion/types";
+import type { CompanionManifest, CompanionStateName } from "./features/companion/types";
 import { CardCatalogDrawer } from "./features/dashboard/CardCatalogDrawer";
 import { DashboardGrid } from "./features/dashboard/DashboardGrid";
 import { SettingsModal } from "./features/dashboard/SettingsModal";
 import { TopBar } from "./features/dashboard/TopBar";
 import { getSkyPhase, getSkyPhaseVisual } from "./features/skyline/celestial";
 import { LivingSkyline } from "./features/skyline/LivingSkyline";
+
+type AppView = "dashboard" | "chat";
+
+function getInitialView(): AppView {
+  if (typeof window !== "undefined" && window.location.hash === "#chat") {
+    return "chat";
+  }
+  return "dashboard";
+}
 
 function getCurrentMinutesOfDay(): number {
   const now = new Date();
@@ -63,13 +73,13 @@ function findNextCardPosition(
 export function App() {
   const [authChecking, setAuthChecking] = useState(true);
   const [user, setUser] = useState<User | null>(null);
+  const [activeView, setActiveView] = useState<AppView>(getInitialView);
 
+  const [manifest, setManifest] = useState<CompanionManifest | null>(null);
   const [spaces, setSpaces] = useState<DashboardSpace[]>([]);
   const [activeSpaceId, setActiveSpaceId] = useState<string | null>(null);
   const [cards, setCards] = useState<DashboardCard[]>([]);
   const [memories, setMemories] = useState<UserMemory[]>([]);
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [sendingChat, setSendingChat] = useState(false);
 
   const [customizeMode, setCustomizeMode] = useState(false);
   const [catalogOpen, setCatalogOpen] = useState(false);
@@ -89,6 +99,26 @@ export function App() {
   }>({ companionName: "Nebi", perchLabel: "Window sill", state: "idle" });
 
   const sillRef = useRef<HTMLDivElement | null>(null);
+  const activeSpaceIdRef = useRef<string | null>(activeSpaceId);
+  activeSpaceIdRef.current = activeSpaceId;
+
+  const selectView = useCallback((view: AppView) => {
+    setActiveView(view);
+    if (typeof window !== "undefined") {
+      const targetHash = view === "chat" ? "#chat" : "#dashboard";
+      if (window.location.hash !== targetHash) {
+        window.history.replaceState(null, "", targetHash);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    function handleHashChange() {
+      setActiveView(window.location.hash === "#chat" ? "chat" : "dashboard");
+    }
+    window.addEventListener("hashchange", handleHashChange);
+    return () => window.removeEventListener("hashchange", handleHashChange);
+  }, []);
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -121,21 +151,47 @@ export function App() {
   }, []);
 
   const loadWorkspaceData = useCallback(async () => {
-    const [loadedSpaces, loadedMemories, loadedMessages] = await Promise.all([
+    const [loadedSpaces, loadedMemories] = await Promise.all([
       fetchSpaces(),
       fetchMemories(),
-      fetchChatMessages(),
     ]);
     setSpaces(loadedSpaces);
     setMemories(loadedMemories);
-    setMessages(loadedMessages);
-    setActiveSpaceId((prev) => {
-      if (prev && loadedSpaces.some((space) => space.id === prev)) {
-        return prev;
-      }
-      return loadedSpaces[0]?.id ?? null;
-    });
+
+    const currentSpaceId = activeSpaceIdRef.current;
+    const resolvedSpaceId =
+      currentSpaceId && loadedSpaces.some((space) => space.id === currentSpaceId)
+        ? currentSpaceId
+        : (loadedSpaces[0]?.id ?? null);
+
+    setActiveSpaceId(resolvedSpaceId);
+    if (resolvedSpaceId) {
+      const loadedCards = await fetchCards(resolvedSpaceId);
+      setCards(loadedCards);
+    } else {
+      setCards([]);
+    }
   }, []);
+
+  const handleDashboardMutated = useCallback(() => {
+    void loadWorkspaceData();
+  }, [loadWorkspaceData]);
+
+  const handleCompanionSignal = useCallback(
+    (signal: { mood: string; perch: string | null }) => {
+      if (signal.perch === "skyline_ledge" || signal.perch === "cozy_corner") {
+        const spot = signal.perch;
+        setRequestedPerch((prev) => ({ spot, seq: (prev?.seq ?? 0) + 1 }));
+      }
+    },
+    [],
+  );
+
+  const chat = useCompanionChat({
+    enabled: Boolean(user),
+    onDashboardMutated: handleDashboardMutated,
+    onCompanionSignal: handleCompanionSignal,
+  });
 
   useEffect(() => {
     if (!user) {
@@ -143,10 +199,27 @@ export function App() {
       setActiveSpaceId(null);
       setCards([]);
       setMemories([]);
-      setMessages([]);
+      setManifest(null);
       return;
     }
+
+    let active = true;
     void loadWorkspaceData();
+
+    fetchPreferences()
+      .then((prefs) => fetchCompanionManifest(prefs.active_companion_id))
+      .catch(() => fetchCompanionManifest("nebi"))
+      .then((loadedManifest) => {
+        if (active) {
+          setManifest(loadedManifest);
+          setCatStatus((prev) => ({ ...prev, companionName: loadedManifest.name }));
+        }
+      })
+      .catch(() => undefined);
+
+    return () => {
+      active = false;
+    };
   }, [user, loadWorkspaceData]);
 
   useEffect(() => {
@@ -177,6 +250,33 @@ export function App() {
     },
     [],
   );
+
+  const handleOpenFullChat = useCallback(() => {
+    chat.dismissSuggestFullChat();
+    if (chat.quickChatThreadId) {
+      void chat.selectThread(chat.quickChatThreadId);
+    }
+    selectView("chat");
+  }, [chat, selectView]);
+
+  const handleSendQuickChat = useCallback(
+    async (content: string) => {
+      let threadId = chat.quickChatThreadId;
+      if (!threadId) {
+        const created = await chat.createNewThread("Quick Chat");
+        threadId = created.id;
+      }
+      await chat.sendMessage(threadId, content, {
+        surface: "speech_box",
+        web_search: true,
+      });
+    },
+    [chat],
+  );
+
+  const handleCreateTalk = useCallback(async () => {
+    await chat.createNewThread();
+  }, [chat]);
 
   if (authChecking) {
     return (
@@ -262,33 +362,35 @@ export function App() {
     });
   }
 
-  async function handleSendChat(content: string) {
-    setSendingChat(true);
-    try {
-      const turn = await sendChatMessage(content);
-      setMessages((prev) => [...prev, turn.user_message, turn.assistant_message]);
-    } finally {
-      setSendingChat(false);
-    }
-  }
-
   async function handleLogout() {
     await logoutUser();
     setUser(null);
     setCustomizeMode(false);
     setCatalogOpen(false);
     setSettingsOpen(false);
+    selectView("dashboard");
   }
+
+  const companionDisplayName = manifest?.name ?? catStatus.companionName;
 
   return (
     <div
-      className="min-h-full flex flex-col bg-canvas text-ink-primary relative"
-      style={{
-        backgroundImage: `linear-gradient(180deg, ${skyVisual.ambientWash} 0%, transparent 260px)`,
-      }}
+      className={`${
+        activeView === "chat" ? "h-screen overflow-hidden" : "min-h-full"
+      } flex flex-col bg-canvas text-ink-primary relative`}
+      style={
+        activeView === "dashboard"
+          ? {
+              backgroundImage: `linear-gradient(180deg, ${skyVisual.ambientWash} 0%, transparent 260px)`,
+            }
+          : undefined
+      }
     >
       <TopBar
         user={user}
+        companionName={companionDisplayName}
+        activeView={activeView}
+        onSelectView={selectView}
         spaces={spaces}
         activeSpaceId={activeSpace?.id ?? null}
         onSelectSpace={setActiveSpaceId}
@@ -304,47 +406,88 @@ export function App() {
         onLogout={() => void handleLogout()}
       />
 
-      <LivingSkyline
-        minutesOfDay={effectiveMinutes}
-        compact={skylineCompact}
-        onToggleCompact={() => setSkylineCompact((prev) => !prev)}
-        sillRef={sillRef}
-      />
+      {activeView === "dashboard" ? (
+        <>
+          <LivingSkyline
+            minutesOfDay={effectiveMinutes}
+            compact={skylineCompact}
+            onToggleCompact={() => setSkylineCompact((prev) => !prev)}
+            sillRef={sillRef}
+          />
 
-      <main className="flex-1 flex flex-col min-h-0">
-        <DashboardGrid
-          cards={cards}
-          spaceName={activeSpace?.name ?? "Home"}
-          customizeMode={customizeMode}
-          memories={memories}
-          onOpenCatalog={() => setCatalogOpen(true)}
-          onUpdateCardConfig={handleUpdateCardConfig}
-          onDeleteCard={handleDeleteCard}
-          onSaveLayout={handleSaveLayout}
-          onSaveMemory={handleSaveMemory}
+          <main className="flex-1 flex flex-col min-h-0">
+            <DashboardGrid
+              cards={cards}
+              spaceName={activeSpace?.name ?? "Home"}
+              customizeMode={customizeMode}
+              memories={memories}
+              onOpenCatalog={() => setCatalogOpen(true)}
+              onUpdateCardConfig={handleUpdateCardConfig}
+              onDeleteCard={handleDeleteCard}
+              onSaveLayout={handleSaveLayout}
+              onSaveMemory={handleSaveMemory}
+            />
+          </main>
+
+          <CompanionOverlay
+            manifest={manifest}
+            sillRef={sillRef}
+            skylineCompact={skylineCompact}
+            cardsKey={cards.map((c) => `${c.id}:${c.x},${c.y},${c.w},${c.h}`).join("|")}
+            skyPhase={skyPhase}
+            lampOn={skyVisual.lampOn}
+            displayName={user.display_name}
+            messages={chat.quickChatMessages}
+            sendingChat={chat.streaming.active && chat.streaming.threadId === chat.quickChatThreadId}
+            streaming={chat.streaming}
+            quickChatThreadId={chat.quickChatThreadId}
+            busyActionIds={chat.busyActionIds}
+            suggestFullChat={chat.suggestFullChat}
+            onDismissSuggestFullChat={chat.dismissSuggestFullChat}
+            onOpenFullChat={handleOpenFullChat}
+            onStopStreaming={chat.stopStreaming}
+            onConfirmAction={chat.confirmAction}
+            onCancelAction={chat.cancelAction}
+            onUndoAction={chat.undoAction}
+            liveMood={chat.liveMood}
+            onSendChat={handleSendQuickChat}
+            requestedPerch={requestedPerch}
+            onStatusChange={handleCatStatusChange}
+          />
+
+          <CardCatalogDrawer
+            open={catalogOpen}
+            activeSpaceName={activeSpace?.name ?? "Home"}
+            onClose={() => setCatalogOpen(false)}
+            onAddCard={handleAddCard}
+          />
+        </>
+      ) : (
+        <ChatPage
+          manifest={manifest}
+          displayName={user.display_name}
+          minutesOfDay={effectiveMinutes}
+          lampOn={skyVisual.lampOn}
+          threads={chat.threads}
+          activeThreadId={chat.activeThreadId}
+          messages={chat.activeThreadMessages}
+          loadingMessages={
+            chat.loadingThreadId !== null && chat.loadingThreadId === chat.activeThreadId
+          }
+          streaming={chat.streaming}
+          liveMood={chat.liveMood}
+          busyActionIds={chat.busyActionIds}
+          onSelectThread={(threadId) => void chat.selectThread(threadId)}
+          onCreateThread={handleCreateTalk}
+          onRenameThread={chat.renameThreadById}
+          onDeleteThread={chat.deleteThreadById}
+          onSendMessage={chat.sendMessage}
+          onStopStreaming={chat.stopStreaming}
+          onConfirmAction={chat.confirmAction}
+          onCancelAction={chat.cancelAction}
+          onUndoAction={chat.undoAction}
         />
-      </main>
-
-      <CompanionOverlay
-        sillRef={sillRef}
-        skylineCompact={skylineCompact}
-        cardsKey={cards.map((c) => `${c.id}:${c.x},${c.y},${c.w},${c.h}`).join("|")}
-        skyPhase={skyPhase}
-        lampOn={skyVisual.lampOn}
-        displayName={user.display_name}
-        messages={messages}
-        sendingChat={sendingChat}
-        onSendChat={handleSendChat}
-        requestedPerch={requestedPerch}
-        onStatusChange={handleCatStatusChange}
-      />
-
-      <CardCatalogDrawer
-        open={catalogOpen}
-        activeSpaceName={activeSpace?.name ?? "Home"}
-        onClose={() => setCatalogOpen(false)}
-        onAddCard={handleAddCard}
-      />
+      )}
 
       <SettingsModal
         open={settingsOpen}
@@ -354,7 +497,7 @@ export function App() {
         onChangePreviewMinutes={setPreviewMinutes}
         skylineCompact={skylineCompact}
         onToggleSkylineCompact={() => setSkylineCompact((prev) => !prev)}
-        companionName={catStatus.companionName}
+        companionName={companionDisplayName}
         currentPerchLabel={catStatus.perchLabel}
         currentCatState={catStatus.state}
         onCallCatToPerch={(spot) =>

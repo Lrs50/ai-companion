@@ -136,6 +136,44 @@ export function getCelestialBody(minutesOfDay: number): CelestialBody {
   return { kind: "moon", xPercent, yPercent };
 }
 
+export interface SkyStar {
+  x: number;
+  y: number;
+  size: 2 | 4;
+  delay: string;
+}
+
+export const HORIZONTAL_SKY_STARS: ReadonlyArray<SkyStar> = [
+  { x: 6, y: 14, size: 2, delay: "0s" },
+  { x: 13, y: 26, size: 2, delay: "1.1s" },
+  { x: 19, y: 11, size: 4, delay: "2.3s" },
+  { x: 27, y: 22, size: 2, delay: "0.7s" },
+  { x: 34, y: 15, size: 2, delay: "3.1s" },
+  { x: 43, y: 9, size: 4, delay: "1.8s" },
+  { x: 51, y: 24, size: 2, delay: "0.4s" },
+  { x: 58, y: 13, size: 2, delay: "2.7s" },
+  { x: 66, y: 19, size: 4, delay: "1.4s" },
+  { x: 74, y: 11, size: 2, delay: "3.5s" },
+  { x: 82, y: 23, size: 2, delay: "0.9s" },
+  { x: 89, y: 14, size: 4, delay: "2.1s" },
+  { x: 94, y: 27, size: 2, delay: "1.6s" },
+];
+
+export const VERTICAL_SKY_STARS: ReadonlyArray<SkyStar> = [
+  { x: 18, y: 9, size: 2, delay: "0s" },
+  { x: 34, y: 15, size: 4, delay: "1.2s" },
+  { x: 54, y: 8, size: 2, delay: "2.4s" },
+  { x: 74, y: 13, size: 2, delay: "0.6s" },
+  { x: 82, y: 20, size: 4, delay: "3.1s" },
+  { x: 24, y: 24, size: 2, delay: "1.7s" },
+  { x: 62, y: 22, size: 2, delay: "0.4s" },
+  { x: 44, y: 31, size: 2, delay: "2.8s" },
+  { x: 78, y: 33, size: 2, delay: "1.5s" },
+  { x: 21, y: 38, size: 4, delay: "2.1s" },
+  { x: 66, y: 40, size: 2, delay: "3.4s" },
+  { x: 48, y: 49, size: 2, delay: "0.9s" },
+];
+
 export function formatMinutesHHMM(minutesOfDay: number): string {
   const m = Math.floor(normalizeMinutesOfDay(minutesOfDay));
   const hours = Math.floor(m / 60);
