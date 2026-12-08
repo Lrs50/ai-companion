@@ -1,14 +1,20 @@
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from ai_companion.adapters.companions import FileCompanionCatalog
 from ai_companion.adapters.db import models as _models
 from ai_companion.adapters.db.base import Base, create_engine_and_sessionmaker
+from ai_companion.adapters.events import UserEventBroker
+from ai_companion.adapters.pi_rpc import PiRpcAgentRunner
 from ai_companion.adapters.security import Argon2PasswordHasher
 from ai_companion.adapters.settings import Settings
+from ai_companion.adapters.web_search import GeminiWebSearcher
+from ai_companion.domain.agent import AgentRunner
 from ai_companion.domain.errors import (
     ConflictError,
     DomainError,
@@ -20,8 +26,12 @@ from ai_companion.domain.health import HealthStatus
 from ai_companion.entrypoints.deps import RuntimeDeps, get_runtime_deps
 from ai_companion.entrypoints.routes import auth as auth_routes
 from ai_companion.entrypoints.routes import chat as chat_routes
+from ai_companion.entrypoints.routes import companions as companions_routes
 from ai_companion.entrypoints.routes import dashboard as dashboard_routes
+from ai_companion.entrypoints.routes import events as events_routes
 from ai_companion.entrypoints.routes import memory as memory_routes
+from ai_companion.entrypoints.routes import preferences as preferences_routes
+from ai_companion.entrypoints.routes import triggers as triggers_routes
 from ai_companion.services.health import get_health
 
 _ = _models
@@ -43,13 +53,40 @@ def create_app(
     settings: Settings | None = None,
     *,
     auto_create_tables: bool = True,
+    agent_runner: AgentRunner | None = None,
+    use_stub_agent: bool = False,
 ) -> FastAPI:
     resolved_settings = settings or Settings()
     engine, session_factory = create_engine_and_sessionmaker(resolved_settings.database_url)
+    companion_catalog = FileCompanionCatalog(Path(resolved_settings.companion_root_dir))
+    web_searcher = GeminiWebSearcher(
+        api_key=resolved_settings.resolved_gemini_api_key,
+        model=resolved_settings.default_chat_model,
+    )
+    event_broker = UserEventBroker()
+
+    resolved_runner: AgentRunner | None
+    if agent_runner is not None:
+        resolved_runner = agent_runner
+    elif not use_stub_agent and resolved_settings.resolved_gemini_api_key:
+        resolved_runner = PiRpcAgentRunner(
+            pi_binary=resolved_settings.pi_binary,
+            gemini_api_key=resolved_settings.resolved_gemini_api_key,
+            sessions_dir=Path(resolved_settings.pi_sessions_dir),
+            idle_timeout_seconds=resolved_settings.pi_idle_timeout_seconds,
+            turn_timeout_seconds=resolved_settings.pi_turn_timeout_seconds,
+        )
+    else:
+        resolved_runner = None
+
     runtime_deps = RuntimeDeps(
         settings=resolved_settings,
         session_factory=session_factory,
         hasher=Argon2PasswordHasher(),
+        companion_catalog=companion_catalog,
+        agent_runner=resolved_runner,
+        web_searcher=web_searcher,
+        event_broker=event_broker,
     )
 
     @asynccontextmanager
@@ -57,8 +94,12 @@ def create_app(
         if auto_create_tables:
             async with engine.begin() as conn:
                 await conn.run_sync(Base.metadata.create_all)
-        yield
-        await engine.dispose()
+        try:
+            yield
+        finally:
+            if resolved_runner is not None:
+                await resolved_runner.shutdown()
+            await engine.dispose()
 
     application = FastAPI(
         title="AI Companion",
@@ -90,9 +131,13 @@ def create_app(
         )
 
     application.include_router(auth_routes.router)
+    application.include_router(companions_routes.router)
     application.include_router(dashboard_routes.router)
+    application.include_router(triggers_routes.router)
+    application.include_router(preferences_routes.router)
     application.include_router(memory_routes.router)
     application.include_router(chat_routes.router)
+    application.include_router(events_routes.router)
 
     return application
 

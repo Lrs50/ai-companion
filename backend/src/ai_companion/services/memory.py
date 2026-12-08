@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from ai_companion.domain.errors import ValidationError
+from ai_companion.domain.errors import NotFoundError, ValidationError
 from ai_companion.domain.memory import (
     MemoryRepository,
     UpdateMemoryRequest,
@@ -34,3 +34,12 @@ class MemoryService:
             content_md=payload.content_md,
             updated_at=now,
         )
+
+    async def delete_memory(self, *, user_id: str, category: str) -> None:
+        try:
+            normalized = normalize_category(category)
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
+        deleted = await self._repo.delete_memory(user_id=user_id, category=normalized)
+        if not deleted:
+            raise NotFoundError(f"Memory category '{normalized}' not found.")
