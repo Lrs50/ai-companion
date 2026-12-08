@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from ai_companion.adapters.db.base import Base
@@ -92,6 +92,22 @@ class UserMemoryRow(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
+class ChatThreadRow(Base):
+    __tablename__ = "chat_threads"
+    __table_args__ = (Index("ix_chat_threads_user_updated", "user_id", "updated_at"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    title: Mapped[str] = mapped_column(String(120), nullable=False)
+    is_default_quick_chat: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
 class ChatMessageRow(Base):
     __tablename__ = "chat_messages"
     __table_args__ = (Index("ix_chat_messages_user_created", "user_id", "created_at"),)
@@ -102,10 +118,91 @@ class ChatMessageRow(Base):
         ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False,
     )
+    thread_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("chat_threads.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
     role: Mapped[str] = mapped_column(String(16), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     tool_calls_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    attachments_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    tool_badges_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class CompanionActionRow(Base):
+    __tablename__ = "companion_actions"
+    __table_args__ = (
+        Index("ix_companion_actions_user_thread", "user_id", "thread_id", "created_at"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    thread_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("chat_threads.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    message_id: Mapped[str | None] = mapped_column(
+        String(36),
+        ForeignKey("chat_messages.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    action_type: Mapped[str] = mapped_column(String(48), nullable=False)
+    summary: Mapped[str] = mapped_column(String(240), nullable=False)
+    is_destructive: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    status: Mapped[str] = mapped_column(String(24), nullable=False, default="applied")
+    params_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    undo_snapshot_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class CardTriggerRow(Base):
+    __tablename__ = "card_triggers"
+    __table_args__ = (Index("ix_card_triggers_user_card", "user_id", "card_id"),)
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    card_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("dashboard_cards.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    label: Mapped[str] = mapped_column(String(120), nullable=False)
+    item_ref: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    trigger_kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    schedule_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    importance: Mapped[str] = mapped_column(String(16), nullable=False, default="low")
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    last_fired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class UserPreferencesRow(Base):
+    __tablename__ = "user_preferences"
+
+    user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
+    active_companion_id: Mapped[str] = mapped_column(String(64), nullable=False, default="nebi")
+    quiet_hours_start: Mapped[str | None] = mapped_column(String(5), nullable=True, default="23:00")
+    quiet_hours_end: Mapped[str | None] = mapped_column(String(5), nullable=True, default="07:00")
+    chat_model: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    heartbeat_model: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
 
 
 class CompanionEventRow(Base):
