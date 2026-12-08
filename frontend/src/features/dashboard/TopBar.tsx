@@ -6,6 +6,9 @@ import { formatMinutesHHMM } from "../skyline/celestial";
 
 interface TopBarProps {
   user: User;
+  activeView?: "dashboard" | "chat";
+  onSelectView?: (view: "dashboard" | "chat") => void;
+  companionName?: string;
   spaces: DashboardSpace[];
   activeSpaceId: string | null;
   onSelectSpace: (spaceId: string) => void;
@@ -23,6 +26,9 @@ interface TopBarProps {
 
 export function TopBar({
   user,
+  activeView = "dashboard",
+  onSelectView,
+  companionName,
   spaces,
   activeSpaceId,
   onSelectSpace,
@@ -42,6 +48,9 @@ export function TopBar({
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [renameValue, setRenameValue] = useState("");
   const [tabError, setTabError] = useState<string | null>(null);
+
+  const isDashboard = activeView === "dashboard";
+  const brandTitle = companionName?.trim() || "AI Companion";
 
   async function submitCreate(event: FormEvent) {
     event.preventDefault();
@@ -86,154 +95,187 @@ export function TopBar({
       <div className="flex items-center gap-3 min-w-0 h-full">
         <div className="flex items-center gap-2.5 shrink-0">
           <PixelIcon src="/assets/icons/cat_mini.png" size={40} />
-          <span className="text-[15px] font-semibold tracking-[-0.01em] text-ink-primary hidden sm:inline">
-            AI Companion
+          <span className="text-[15px] font-semibold tracking-[-0.01em] text-ink-primary hidden sm:inline whitespace-nowrap">
+            {brandTitle}
           </span>
         </div>
 
         <div className="h-4 w-[1px] bg-border-subtle shrink-0" aria-hidden="true" />
 
-        <nav className="flex items-center gap-1 h-full overflow-x-auto" aria-label="Workspaces">
-          {spaces.map((space) => {
-            const isActive = space.id === activeSpaceId;
-            if (renamingId === space.id) {
-              return (
-                <form
-                  key={space.id}
-                  onSubmit={(e) => void submitRename(e, space.id)}
-                  className="flex items-center gap-1"
-                >
+        <nav className="flex items-center gap-0.5 h-full shrink-0" aria-label="Views">
+          <button
+            type="button"
+            onClick={() => onSelectView?.("dashboard")}
+            aria-current={isDashboard ? "page" : undefined}
+            className={`h-full px-2.5 border-b-2 text-[13px] font-medium flex items-center whitespace-nowrap transition-colors cursor-pointer ${
+              isDashboard
+                ? "border-accent text-ink-primary"
+                : "border-transparent text-ink-secondary hover:text-ink-primary"
+            }`}
+          >
+            Dashboard
+          </button>
+          <button
+            type="button"
+            onClick={() => onSelectView?.("chat")}
+            aria-current={!isDashboard ? "page" : undefined}
+            className={`h-full px-2.5 border-b-2 text-[13px] font-medium flex items-center whitespace-nowrap transition-colors cursor-pointer ${
+              !isDashboard
+                ? "border-accent text-ink-primary"
+                : "border-transparent text-ink-secondary hover:text-ink-primary"
+            }`}
+          >
+            Chat
+          </button>
+        </nav>
+
+        {isDashboard && (
+          <>
+            <div className="h-4 w-[1px] bg-border-subtle shrink-0" aria-hidden="true" />
+
+            <nav className="flex items-center gap-1 h-full overflow-x-auto" aria-label="Workspaces">
+              {spaces.map((space) => {
+                const isActive = space.id === activeSpaceId;
+                if (renamingId === space.id) {
+                  return (
+                    <form
+                      key={space.id}
+                      onSubmit={(e) => void submitRename(e, space.id)}
+                      className="flex items-center gap-1"
+                    >
+                      <input
+                        type="text"
+                        value={renameValue}
+                        onChange={(e) => setRenameValue(e.target.value)}
+                        maxLength={40}
+                        autoFocus
+                        aria-label="Rename workspace"
+                        className="h-6 w-28 px-1.5 rounded-[4px] bg-inset border border-border-focus text-[12px] text-ink-primary focus:outline-none"
+                      />
+                      <button
+                        type="submit"
+                        aria-label="Save workspace name"
+                        className="w-6 h-6 rounded-[4px] text-positive hover:bg-hover flex items-center justify-center cursor-pointer"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setRenamingId(null)}
+                        aria-label="Cancel rename"
+                        className="w-6 h-6 rounded-[4px] text-ink-muted hover:bg-hover flex items-center justify-center cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </form>
+                  );
+                }
+
+                return (
+                  <div
+                    key={space.id}
+                    className={`group h-full flex items-center gap-1 px-2 border-b-2 transition-colors ${
+                      isActive
+                        ? "border-accent text-ink-primary"
+                        : "border-transparent text-ink-secondary hover:text-ink-primary"
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onSelectSpace(space.id)}
+                      onDoubleClick={() => {
+                        setRenamingId(space.id);
+                        setRenameValue(space.name);
+                      }}
+                      className="text-[13px] font-medium cursor-pointer whitespace-nowrap"
+                    >
+                      {space.name}
+                    </button>
+                    {customizeMode && (
+                      <span className="flex items-center gap-0.5 ml-0.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setRenamingId(space.id);
+                            setRenameValue(space.name);
+                          }}
+                          aria-label={`Rename ${space.name}`}
+                          title="Rename workspace"
+                          className="w-5 h-5 rounded-[4px] text-ink-muted hover:text-ink-primary hover:bg-hover flex items-center justify-center cursor-pointer"
+                        >
+                          <Pencil className="w-3 h-3" />
+                        </button>
+                        {spaces.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => void onDeleteSpace(space.id)}
+                            aria-label={`Delete ${space.name}`}
+                            title="Delete workspace"
+                            className="w-5 h-5 rounded-[4px] text-ink-muted hover:text-danger hover:bg-hover flex items-center justify-center cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                          </button>
+                        )}
+                      </span>
+                    )}
+                  </div>
+                );
+              })}
+
+              {creatingTab ? (
+                <form onSubmit={(e) => void submitCreate(e)} className="flex items-center gap-1 pl-1">
                   <input
                     type="text"
-                    value={renameValue}
-                    onChange={(e) => setRenameValue(e.target.value)}
+                    value={newTabName}
+                    onChange={(e) => setNewTabName(e.target.value)}
+                    placeholder="Tab name"
                     maxLength={40}
                     autoFocus
-                    aria-label="Rename workspace"
-                    className="h-6 w-28 px-1.5 rounded-[4px] bg-inset border border-border-focus text-[12px] text-ink-primary focus:outline-none"
+                    aria-label="New workspace name"
+                    className="h-6 w-28 px-1.5 rounded-[4px] bg-inset border border-border-focus text-[12px] text-ink-primary placeholder:text-ink-muted focus:outline-none"
                   />
                   <button
                     type="submit"
-                    aria-label="Save workspace name"
+                    aria-label="Create workspace"
                     className="w-6 h-6 rounded-[4px] text-positive hover:bg-hover flex items-center justify-center cursor-pointer"
                   >
                     <Check className="w-3.5 h-3.5" />
                   </button>
                   <button
                     type="button"
-                    onClick={() => setRenamingId(null)}
-                    aria-label="Cancel rename"
+                    onClick={() => {
+                      setCreatingTab(false);
+                      setNewTabName("");
+                      setTabError(null);
+                    }}
+                    aria-label="Cancel new workspace"
                     className="w-6 h-6 rounded-[4px] text-ink-muted hover:bg-hover flex items-center justify-center cursor-pointer"
                   >
                     <X className="w-3.5 h-3.5" />
                   </button>
                 </form>
-              );
-            }
-
-            return (
-              <div
-                key={space.id}
-                className={`group h-full flex items-center gap-1 px-2 border-b-2 transition-colors ${
-                  isActive
-                    ? "border-accent text-ink-primary"
-                    : "border-transparent text-ink-secondary hover:text-ink-primary"
-                }`}
-              >
+              ) : (
                 <button
                   type="button"
-                  onClick={() => onSelectSpace(space.id)}
-                  onDoubleClick={() => {
-                    setRenamingId(space.id);
-                    setRenameValue(space.name);
+                  onClick={() => {
+                    setCreatingTab(true);
+                    setTabError(null);
                   }}
-                  className="text-[13px] font-medium cursor-pointer whitespace-nowrap"
+                  aria-label="New workspace tab"
+                  title="New workspace tab"
+                  className="w-7 h-7 rounded-[4px] text-ink-secondary hover:text-ink-primary hover:bg-hover active:scale-[0.98] flex items-center justify-center transition-colors cursor-pointer shrink-0"
                 >
-                  {space.name}
+                  <Plus className="w-3.5 h-3.5" />
                 </button>
-                {customizeMode && (
-                  <span className="flex items-center gap-0.5 ml-0.5">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setRenamingId(space.id);
-                        setRenameValue(space.name);
-                      }}
-                      aria-label={`Rename ${space.name}`}
-                      title="Rename workspace"
-                      className="w-5 h-5 rounded-[4px] text-ink-muted hover:text-ink-primary hover:bg-hover flex items-center justify-center cursor-pointer"
-                    >
-                      <Pencil className="w-3 h-3" />
-                    </button>
-                    {spaces.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => void onDeleteSpace(space.id)}
-                        aria-label={`Delete ${space.name}`}
-                        title="Delete workspace"
-                        className="w-5 h-5 rounded-[4px] text-ink-muted hover:text-danger hover:bg-hover flex items-center justify-center cursor-pointer"
-                      >
-                        <Trash2 className="w-3 h-3" />
-                      </button>
-                    )}
-                  </span>
-                )}
-              </div>
-            );
-          })}
+              )}
+            </nav>
 
-          {creatingTab ? (
-            <form onSubmit={(e) => void submitCreate(e)} className="flex items-center gap-1 pl-1">
-              <input
-                type="text"
-                value={newTabName}
-                onChange={(e) => setNewTabName(e.target.value)}
-                placeholder="Tab name"
-                maxLength={40}
-                autoFocus
-                aria-label="New workspace name"
-                className="h-6 w-28 px-1.5 rounded-[4px] bg-inset border border-border-focus text-[12px] text-ink-primary placeholder:text-ink-muted focus:outline-none"
-              />
-              <button
-                type="submit"
-                aria-label="Create workspace"
-                className="w-6 h-6 rounded-[4px] text-positive hover:bg-hover flex items-center justify-center cursor-pointer"
-              >
-                <Check className="w-3.5 h-3.5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setCreatingTab(false);
-                  setNewTabName("");
-                  setTabError(null);
-                }}
-                aria-label="Cancel new workspace"
-                className="w-6 h-6 rounded-[4px] text-ink-muted hover:bg-hover flex items-center justify-center cursor-pointer"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
-            </form>
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                setCreatingTab(true);
-                setTabError(null);
-              }}
-              aria-label="New workspace tab"
-              title="New workspace tab"
-              className="w-7 h-7 rounded-[4px] text-ink-secondary hover:text-ink-primary hover:bg-hover active:scale-[0.98] flex items-center justify-center transition-colors cursor-pointer shrink-0"
-            >
-              <Plus className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </nav>
-
-        {tabError && (
-          <span className="text-[11px] text-danger whitespace-nowrap" role="alert">
-            {tabError}
-          </span>
+            {tabError && (
+              <span className="text-[11px] text-danger whitespace-nowrap" role="alert">
+                {tabError}
+              </span>
+            )}
+          </>
         )}
       </div>
 
@@ -246,29 +288,33 @@ export function TopBar({
           {isPreviewTime && <span className="text-accent">PREVIEW</span>}
         </span>
 
-        <button
-          type="button"
-          onClick={onOpenCatalog}
-          className="h-7 px-2.5 rounded-[4px] bg-accent text-ink-on-accent font-semibold text-[12px] hover:bg-accent-hover active:scale-[0.98] flex items-center gap-1 transition-all cursor-pointer"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          <span>Add Card</span>
-        </button>
+        {isDashboard && (
+          <>
+            <button
+              type="button"
+              onClick={onOpenCatalog}
+              className="h-7 px-2.5 rounded-[4px] bg-accent text-ink-on-accent font-semibold text-[12px] hover:bg-accent-hover active:scale-[0.98] flex items-center gap-1 transition-all cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Add Card</span>
+            </button>
 
-        <button
-          type="button"
-          onClick={onToggleCustomize}
-          aria-pressed={customizeMode}
-          className={`h-7 px-2.5 rounded-[4px] border text-[12px] font-medium active:scale-[0.98] flex items-center gap-1.5 transition-colors cursor-pointer ${
-            customizeMode
-              ? "border-accent text-accent"
-              : "bg-surface border-border-strong text-ink-primary hover:bg-hover"
-          }`}
-          style={customizeMode ? { backgroundColor: "var(--color-accent-muted)" } : undefined}
-        >
-          <SlidersHorizontal className="w-3.5 h-3.5" />
-          <span>{customizeMode ? "Done" : "Customize"}</span>
-        </button>
+            <button
+              type="button"
+              onClick={onToggleCustomize}
+              aria-pressed={customizeMode}
+              className={`h-7 px-2.5 rounded-[4px] border text-[12px] font-medium active:scale-[0.98] flex items-center gap-1.5 transition-colors cursor-pointer ${
+                customizeMode
+                  ? "border-accent text-accent"
+                  : "bg-surface border-border-strong text-ink-primary hover:bg-hover"
+              }`}
+              style={customizeMode ? { backgroundColor: "var(--color-accent-muted)" } : undefined}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>{customizeMode ? "Done" : "Customize"}</span>
+            </button>
+          </>
+        )}
 
         <button
           type="button"

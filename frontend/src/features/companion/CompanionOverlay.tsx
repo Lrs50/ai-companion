@@ -7,6 +7,8 @@ import {
   useState,
 } from "react";
 import type { ChatMessage } from "../../api/client";
+import type { CompanionMood } from "../../api/preferences";
+import type { StreamingState } from "../chat/useCompanionChat";
 import type { SkyPhase } from "../skyline/celestial";
 import { CompanionSprite } from "./CompanionSprite";
 import { CozyCornerBed } from "./CozyCornerBed";
@@ -39,6 +41,18 @@ interface CompanionOverlayProps {
     perchLabel: string;
     state: CompanionStateName;
   }) => void;
+  manifest?: CompanionManifest | null;
+  streaming?: StreamingState;
+  quickChatThreadId?: string | null;
+  busyActionIds?: Record<string, boolean>;
+  suggestFullChat?: boolean;
+  onDismissSuggestFullChat?: () => void;
+  onOpenFullChat?: () => void;
+  onStopStreaming?: () => Promise<void>;
+  onConfirmAction?: (actionId: string) => Promise<void>;
+  onCancelAction?: (actionId: string) => Promise<void>;
+  onUndoAction?: (actionId: string) => Promise<void>;
+  liveMood?: CompanionMood | null;
 }
 
 interface Point {
@@ -62,8 +76,21 @@ export function CompanionOverlay({
   onSendChat,
   requestedPerch,
   onStatusChange,
+  manifest: providedManifest,
+  streaming,
+  quickChatThreadId,
+  busyActionIds,
+  suggestFullChat,
+  onDismissSuggestFullChat,
+  onOpenFullChat,
+  onStopStreaming,
+  onConfirmAction,
+  onCancelAction,
+  onUndoAction,
+  liveMood,
 }: CompanionOverlayProps) {
-  const [manifest, setManifest] = useState<CompanionManifest | null>(null);
+  const [fetchedManifest, setFetchedManifest] = useState<CompanionManifest | null>(null);
+  const manifest = providedManifest ?? fetchedManifest;
   const [perch, setPerch] = useState<PerchSpot>("skyline_ledge");
   const [perchedCardId, setPerchedCardId] = useState<string | null>(null);
   const [state, setState] = useState<CompanionStateName>("idle");
@@ -82,6 +109,15 @@ export function CompanionOverlay({
   const rafRef = useRef<number | null>(null);
   const timersRef = useRef<number[]>([]);
   const tiltTimerRef = useRef<number | null>(null);
+  const moodTimerRef = useRef<number | null>(null);
+  const draggingRef = useRef(dragging);
+  const isStreamingActive = Boolean(streaming?.active) || sendingChat;
+  const hasStreamingTokens = Boolean(streaming?.active && streaming.partialText.length > 0);
+  const hasStreamingMode = streaming !== undefined;
+  const streamingError = streaming?.error ?? null;
+  const isStreamingActiveRef = useRef(isStreamingActive);
+  const wasStreamingRef = useRef(false);
+  const hadStreamingTokensRef = useRef(false);
   const dragRef = useRef<{
     pointerId: number;
     startClientX: number;
@@ -93,6 +129,8 @@ export function CompanionOverlay({
   perchRef.current = perch;
   perchedCardIdRef.current = perchedCardId;
   posRef.current = pos;
+  draggingRef.current = dragging;
+  isStreamingActiveRef.current = isStreamingActive;
 
   const baseWidthPx = manifest ? Math.round(manifest.frame_width * COMPANION_DISPLAY_SCALE) : 96;
   const baselineY = manifest ? Math.round(manifest.baseline_y * COMPANION_DISPLAY_SCALE) : 90;
@@ -106,6 +144,13 @@ export function CompanionOverlay({
   const grabAnchorY = manifest?.grab_anchor?.y ?? 0.05;
   const locomotion = manifest?.locomotion ?? DEFAULT_LOCOMOTION;
 
+  const clearMoodTimer = useCallback(() => {
+    if (moodTimerRef.current !== null) {
+      window.clearTimeout(moodTimerRef.current);
+      moodTimerRef.current = null;
+    }
+  }, []);
+
   const cancelMotion = useCallback(() => {
     if (rafRef.current !== null) {
       window.cancelAnimationFrame(rafRef.current);
@@ -115,7 +160,8 @@ export function CompanionOverlay({
       window.clearTimeout(id);
     }
     timersRef.current = [];
-  }, []);
+    clearMoodTimer();
+  }, [clearMoodTimer]);
 
   const schedule = useCallback((fn: () => void, ms: number) => {
     const id = window.setTimeout(fn, ms);
@@ -124,20 +170,28 @@ export function CompanionOverlay({
   }, []);
 
   useEffect(() => {
+    return () => {
+      cancelMotion();
+    };
+  }, [cancelMotion]);
+
+  useEffect(() => {
+    if (providedManifest) {
+      return;
+    }
     let active = true;
     fetch("/api/companions/nebi")
       .then((res) => res.json())
       .then((data: CompanionManifest) => {
         if (active) {
-          setManifest(data);
+          setFetchedManifest(data);
         }
       })
       .catch(() => undefined);
     return () => {
       active = false;
-      cancelMotion();
     };
-  }, [cancelMotion]);
+  }, [providedManifest]);
 
   const collectAnchors = useCallback((): AnchorSurface[] => {
     const anchors: AnchorSurface[] = [];
@@ -535,7 +589,7 @@ export function CompanionOverlay({
         if (cancelled) {
           return;
         }
-        if (!busyRef.current && !chatOpen && !dragRef.current) {
+        if (!busyRef.current && !chatOpen && !dragRef.current && !isStreamingActiveRef.current) {
           const roll = Math.random();
           if (roll < 0.45) {
             setForcedFrame(null);
@@ -570,11 +624,85 @@ export function CompanionOverlay({
   }, [manifest, chatOpen, dragging, navigateToSpot, skyPhase]);
 
   useEffect(() => {
-    if (sendingChat) {
+    if (busyRef.current || dragging) {
+      wasStreamingRef.current = isStreamingActive;
+      if (hasStreamingTokens) {
+        hadStreamingTokensRef.current = true;
+      }
+      return;
+    }
+
+    if (hasStreamingTokens) {
+      clearMoodTimer();
+      wasStreamingRef.current = true;
+      hadStreamingTokensRef.current = true;
+      setForcedFrame(null);
+      setState("talking");
+      return;
+    }
+
+    if (isStreamingActive) {
+      clearMoodTimer();
+      wasStreamingRef.current = true;
       setForcedFrame(null);
       setState("thinking");
+      return;
     }
-  }, [sendingChat]);
+
+    if (hasStreamingMode && wasStreamingRef.current) {
+      const hadTokens = hadStreamingTokensRef.current;
+      wasStreamingRef.current = false;
+      hadStreamingTokensRef.current = false;
+      clearMoodTimer();
+      setForcedFrame(null);
+      if (streamingError) {
+        setState("alert");
+        moodTimerRef.current = window.setTimeout(() => {
+          moodTimerRef.current = null;
+          if (!busyRef.current && !draggingRef.current && !isStreamingActiveRef.current) {
+            setState("idle");
+          }
+        }, 1500);
+      } else if (hadTokens) {
+        setState("happy");
+        moodTimerRef.current = window.setTimeout(() => {
+          moodTimerRef.current = null;
+          if (!busyRef.current && !draggingRef.current && !isStreamingActiveRef.current) {
+            setState("idle");
+          }
+        }, 1500);
+      } else {
+        setState("idle");
+      }
+    } else {
+      wasStreamingRef.current = false;
+      hadStreamingTokensRef.current = false;
+    }
+  }, [
+    isStreamingActive,
+    hasStreamingTokens,
+    hasStreamingMode,
+    streamingError,
+    dragging,
+    clearMoodTimer,
+  ]);
+
+  useEffect(() => {
+    if (!liveMood || busyRef.current || draggingRef.current || isStreamingActiveRef.current) {
+      return;
+    }
+    clearMoodTimer();
+    setForcedFrame(null);
+    setState(liveMood);
+    if (liveMood !== "idle") {
+      moodTimerRef.current = window.setTimeout(() => {
+        moodTimerRef.current = null;
+        if (!busyRef.current && !draggingRef.current && !isStreamingActiveRef.current) {
+          setState("idle");
+        }
+      }, 3500);
+    }
+  }, [liveMood, clearMoodTimer]);
 
   const handleNonLoopComplete = useCallback(() => {
     if (busyRef.current) {
@@ -678,15 +806,18 @@ export function CompanionOverlay({
   }
 
   async function handleSendFromBox(content: string) {
+    clearMoodTimer();
     setForcedFrame(null);
     setState("thinking");
     try {
       await onSendChat(content);
-      setState("talking");
-      schedule(() => {
-        setState("happy");
-        schedule(() => setState("idle"), 1500);
-      }, 1400);
+      if (!hasStreamingMode) {
+        setState("talking");
+        schedule(() => {
+          setState("happy");
+          schedule(() => setState("idle"), 1500);
+        }, 1400);
+      }
     } catch {
       setState("alert");
       schedule(() => setState("idle"), 1500);
@@ -759,6 +890,16 @@ export function CompanionOverlay({
           sending={sendingChat}
           onSend={handleSendFromBox}
           onClose={() => setChatOpen(false)}
+          streaming={streaming}
+          quickChatThreadId={quickChatThreadId}
+          busyActionIds={busyActionIds}
+          suggestFullChat={suggestFullChat}
+          onDismissSuggestFullChat={onDismissSuggestFullChat}
+          onOpenFullChat={onOpenFullChat}
+          onStopStreaming={onStopStreaming}
+          onConfirmAction={onConfirmAction}
+          onCancelAction={onCancelAction}
+          onUndoAction={onUndoAction}
         />
       )}
     </>

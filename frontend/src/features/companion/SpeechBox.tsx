@@ -1,6 +1,8 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
-import { ChevronDown, ChevronUp, Send, X } from "lucide-react";
+import { AlertCircle, ChevronDown, ChevronUp, Maximize2, Send, Square, X } from "lucide-react";
 import type { ChatMessage } from "../../api/client";
+import { ActionBannerList } from "../chat/ActionBannerList";
+import type { StreamingState } from "../chat/useCompanionChat";
 
 interface SpeechBoxProps {
   open: boolean;
@@ -13,9 +15,37 @@ interface SpeechBoxProps {
   sending: boolean;
   onSend: (content: string) => Promise<void>;
   onClose: () => void;
+  streaming?: StreamingState;
+  quickChatThreadId?: string | null;
+  busyActionIds?: Record<string, boolean>;
+  suggestFullChat?: boolean;
+  onDismissSuggestFullChat?: () => void;
+  onOpenFullChat?: () => void;
+  onStopStreaming?: () => Promise<void>;
+  onConfirmAction?: (actionId: string) => Promise<void>;
+  onCancelAction?: (actionId: string) => Promise<void>;
+  onUndoAction?: (actionId: string) => Promise<void>;
 }
 
 const QUICK_REPLIES = ["Hey", "Sky", "Memory"];
+
+function ToolBadges({ badges, keyPrefix }: { badges: string[]; keyPrefix: string }) {
+  if (badges.length === 0) {
+    return null;
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-1">
+      {badges.map((badge, idx) => (
+        <span
+          key={`${keyPrefix}-badge-${idx}`}
+          className="px-1.5 py-0.5 rounded-[2px] bg-inset border border-border-subtle text-[10px] font-medium text-ink-muted"
+        >
+          {badge}
+        </span>
+      ))}
+    </div>
+  );
+}
 
 export function SpeechBox({
   open,
@@ -28,11 +58,33 @@ export function SpeechBox({
   sending,
   onSend,
   onClose,
+  streaming,
+  quickChatThreadId,
+  busyActionIds,
+  suggestFullChat = false,
+  onDismissSuggestFullChat,
+  onOpenFullChat,
+  onStopStreaming,
+  onConfirmAction,
+  onCancelAction,
+  onUndoAction,
 }: SpeechBoxProps) {
   const [draft, setDraft] = useState("");
   const [expanded, setExpanded] = useState(false);
   const boxRef = useRef<HTMLDivElement | null>(null);
   const threadEndRef = useRef<HTMLDivElement | null>(null);
+
+  const isThreadMatch =
+    !quickChatThreadId || !streaming?.threadId || streaming.threadId === quickChatThreadId;
+  const activeStream =
+    streaming?.active && (!quickChatThreadId || streaming.threadId === quickChatThreadId)
+      ? streaming
+      : null;
+  const isStreaming = Boolean(activeStream) || sending;
+  const streamError = streaming?.error && isThreadMatch ? streaming.error : null;
+  const streamPartialText = activeStream?.partialText ?? "";
+  const streamActivityLabel = activeStream?.activityLabel ?? null;
+  const streamToolBadges = activeStream?.toolBadges ?? [];
 
   useEffect(() => {
     if (!open) {
@@ -68,7 +120,7 @@ export function SpeechBox({
     if (open && expanded) {
       threadEndRef.current?.scrollIntoView({ behavior: "smooth" });
     }
-  }, [messages.length, open, expanded]);
+  }, [messages.length, open, expanded, isStreaming, streamPartialText, streamActivityLabel]);
 
   if (!open) {
     return null;
@@ -90,7 +142,7 @@ export function SpeechBox({
   async function handleSubmit(event: FormEvent) {
     event.preventDefault();
     const trimmed = draft.trim();
-    if (!trimmed || sending) {
+    if (!trimmed || isStreaming) {
       return;
     }
     setDraft("");
@@ -148,6 +200,17 @@ export function SpeechBox({
             <span>{expanded ? "Compact" : `Thread (${messages.length})`}</span>
             {expanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
           </button>
+          {onOpenFullChat && (
+            <button
+              type="button"
+              onClick={onOpenFullChat}
+              title="Open full chat"
+              aria-label="Open full chat"
+              className="w-6 h-6 rounded-[4px] text-ink-secondary hover:text-ink-primary hover:bg-hover flex items-center justify-center cursor-pointer"
+            >
+              <Maximize2 className="w-3.5 h-3.5" />
+            </button>
+          )}
           <button
             type="button"
             onClick={onClose}
@@ -161,48 +224,168 @@ export function SpeechBox({
 
       {expanded ? (
         <div className="max-h-[210px] overflow-y-auto space-y-2 pr-1">
-          {messages.length === 0 ? (
+          {messages.length === 0 && !isStreaming ? (
             <p className="text-[13px] text-ink-secondary">
               Nothing here yet, {displayName}. Send a message below.
             </p>
           ) : (
-            messages.map((msg) => (
-              <div
-                key={msg.id}
-                className={`rounded-[4px] px-2.5 py-1.5 text-[12px] leading-[1.4] ${
-                  msg.role === "user"
-                    ? "bg-surface border border-border-default text-ink-primary ml-5"
-                    : "bg-inset border border-border-subtle text-ink-primary mr-3"
-                }`}
-              >
-                <span className="block text-[10px] uppercase tracking-[0.04em] text-ink-muted mb-0.5">
-                  {msg.role === "user" ? displayName : companionName}
-                </span>
-                {msg.content}
-              </div>
-            ))
+            <>
+              {messages.map((msg) => (
+                <div
+                  key={msg.id}
+                  className={`rounded-[4px] px-2.5 py-1.5 text-[12px] leading-[1.4] space-y-1.5 ${
+                    msg.role === "user"
+                      ? "bg-surface border border-border-default text-ink-primary ml-5"
+                      : "bg-inset border border-border-subtle text-ink-primary mr-3"
+                  }`}
+                >
+                  <span className="block text-[10px] uppercase tracking-[0.04em] text-ink-muted">
+                    {msg.role === "user" ? displayName : companionName}
+                  </span>
+                  {msg.role === "assistant" && (
+                    <ToolBadges badges={msg.tool_badges} keyPrefix={msg.id} />
+                  )}
+                  <p className="text-justify">{msg.content}</p>
+                  {msg.actions.length > 0 &&
+                    onConfirmAction &&
+                    onCancelAction &&
+                    onUndoAction && (
+                      <ActionBannerList
+                        compact
+                        actions={msg.actions}
+                        busyActionIds={busyActionIds}
+                        onConfirm={onConfirmAction}
+                        onCancel={onCancelAction}
+                        onUndo={onUndoAction}
+                      />
+                    )}
+                </div>
+              ))}
+              {isStreaming && (
+                <div className="rounded-[4px] px-2.5 py-1.5 text-[12px] leading-[1.4] space-y-1.5 bg-inset border border-border-subtle text-ink-primary mr-3">
+                  <span className="block text-[10px] uppercase tracking-[0.04em] text-ink-muted">
+                    {companionName}
+                  </span>
+                  <ToolBadges badges={streamToolBadges} keyPrefix="stream-expanded" />
+                  {streamActivityLabel && (
+                    <p className="text-[11px] text-ink-muted animate-pulse">
+                      {streamActivityLabel}
+                    </p>
+                  )}
+                  {streamPartialText ? (
+                    <p className="text-justify">{streamPartialText}</p>
+                  ) : (
+                    !streamActivityLabel && (
+                      <p className="text-[11px] text-ink-muted animate-pulse">Thinking...</p>
+                    )
+                  )}
+                </div>
+              )}
+            </>
           )}
           <div ref={threadEndRef} />
         </div>
       ) : (
-        <p className="text-[13px] leading-[1.45] text-ink-primary">
-          {sending ? "Thinking..." : (latestAssistant?.content ?? `Hey ${displayName}.`)}
-        </p>
+        <div className="max-h-[210px] overflow-y-auto space-y-2 pr-0.5">
+          {isStreaming ? (
+            <>
+              <ToolBadges badges={streamToolBadges} keyPrefix="stream-compact" />
+              {streamActivityLabel && (
+                <p className="text-[12px] text-ink-muted animate-pulse">{streamActivityLabel}</p>
+              )}
+              {streamPartialText ? (
+                <p className="text-[13px] leading-[1.45] text-ink-primary text-justify">
+                  {streamPartialText}
+                </p>
+              ) : (
+                !streamActivityLabel && (
+                  <p className="text-[12px] text-ink-muted animate-pulse">Thinking...</p>
+                )
+              )}
+            </>
+          ) : (
+            <>
+              {latestAssistant && (
+                <ToolBadges badges={latestAssistant.tool_badges} keyPrefix={latestAssistant.id} />
+              )}
+              <p className="text-[13px] leading-[1.45] text-ink-primary text-justify">
+                {latestAssistant?.content ?? `Hey ${displayName}.`}
+              </p>
+              {latestAssistant &&
+                latestAssistant.actions.length > 0 &&
+                onConfirmAction &&
+                onCancelAction &&
+                onUndoAction && (
+                  <ActionBannerList
+                    compact
+                    actions={latestAssistant.actions}
+                    busyActionIds={busyActionIds}
+                    onConfirm={onConfirmAction}
+                    onCancel={onCancelAction}
+                    onUndo={onUndoAction}
+                  />
+                )}
+            </>
+          )}
+        </div>
       )}
 
-      <div className="flex flex-wrap gap-1.5">
-        {QUICK_REPLIES.map((chip) => (
-          <button
-            key={chip}
-            type="button"
-            disabled={sending}
-            onClick={() => void onSend(chip)}
-            className="px-2 py-0.5 rounded-[4px] bg-surface border border-border-strong text-[12px] text-ink-secondary hover:border-border-focus hover:text-ink-primary active:scale-[0.98] disabled:opacity-45 transition-colors cursor-pointer"
-          >
-            {chip}
-          </button>
-        ))}
-      </div>
+      {streamError && (
+        <div
+          role="alert"
+          className="rounded-[4px] border border-danger/50 px-2 py-1.5 text-[11px] leading-[1.35] text-danger flex items-center gap-1.5"
+          style={{ backgroundColor: "var(--color-status-danger-muted)" }}
+        >
+          <AlertCircle className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+          <span className="min-w-0 break-words">{streamError}</span>
+        </div>
+      )}
+
+      {suggestFullChat && onOpenFullChat && (
+        <div
+          className="rounded-[4px] border px-2.5 py-2 space-y-1.5"
+          style={{
+            backgroundColor: "var(--color-accent-muted)",
+            borderColor: "var(--color-accent-primary)",
+          }}
+        >
+          <p className="text-[12px] leading-[1.35] text-ink-primary">
+            This box is getting cramped. Move to the full chat?
+          </p>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={onOpenFullChat}
+              className="px-2 py-0.5 rounded-[4px] bg-accent text-ink-on-accent text-[11px] font-semibold hover:bg-accent-hover active:scale-[0.98] transition-colors cursor-pointer"
+            >
+              Open Chat
+            </button>
+            <button
+              type="button"
+              onClick={() => onDismissSuggestFullChat?.()}
+              className="px-2 py-0.5 rounded-[4px] bg-surface border border-border-strong text-[11px] text-ink-secondary hover:text-ink-primary hover:border-border-focus active:scale-[0.98] transition-colors cursor-pointer"
+            >
+              Stay
+            </button>
+          </div>
+        </div>
+      )}
+
+      {messages.length <= 4 && !suggestFullChat && (
+        <div className="flex flex-wrap gap-1.5">
+          {QUICK_REPLIES.map((chip) => (
+            <button
+              key={chip}
+              type="button"
+              disabled={isStreaming}
+              onClick={() => void onSend(chip)}
+              className="px-2 py-0.5 rounded-[4px] bg-surface border border-border-strong text-[12px] text-ink-secondary hover:border-border-focus hover:text-ink-primary active:scale-[0.98] disabled:opacity-45 disabled:cursor-not-allowed transition-colors cursor-pointer"
+            >
+              {chip}
+            </button>
+          ))}
+        </div>
+      )}
 
       <form onSubmit={(e) => void handleSubmit(e)} className="flex items-center gap-1.5">
         <input
@@ -211,17 +394,29 @@ export function SpeechBox({
           onChange={(e) => setDraft(e.target.value)}
           placeholder="Say something..."
           aria-label="Message companion"
-          disabled={sending}
-          className="flex-1 h-[30px] px-2.5 rounded-[4px] bg-inset border border-border-strong text-[12px] text-ink-primary placeholder:text-ink-muted focus:border-border-focus focus:outline-none"
+          disabled={isStreaming}
+          className="flex-1 h-[30px] px-2.5 rounded-[4px] bg-inset border border-border-strong text-[12px] text-ink-primary placeholder:text-ink-muted focus:border-border-focus focus:outline-none disabled:opacity-60"
         />
-        <button
-          type="submit"
-          disabled={sending || !draft.trim()}
-          aria-label="Send message"
-          className="h-[30px] w-[30px] rounded-[4px] bg-accent text-ink-on-accent hover:bg-accent-hover active:scale-[0.98] disabled:opacity-45 flex items-center justify-center cursor-pointer shrink-0"
-        >
-          <Send className="w-3.5 h-3.5" />
-        </button>
+        {isStreaming && onStopStreaming ? (
+          <button
+            type="button"
+            onClick={() => void onStopStreaming()}
+            aria-label="Stop response"
+            title="Stop response"
+            className="h-[30px] w-[30px] rounded-[4px] bg-surface border border-border-strong text-ink-primary hover:border-danger hover:text-danger active:scale-[0.98] flex items-center justify-center cursor-pointer shrink-0 transition-colors"
+          >
+            <Square className="w-3 h-3 fill-current" />
+          </button>
+        ) : (
+          <button
+            type="submit"
+            disabled={isStreaming || !draft.trim()}
+            aria-label="Send message"
+            className="h-[30px] w-[30px] rounded-[4px] bg-accent text-ink-on-accent hover:bg-accent-hover active:scale-[0.98] disabled:opacity-45 flex items-center justify-center cursor-pointer shrink-0"
+          >
+            <Send className="w-3.5 h-3.5" />
+          </button>
+        )}
       </form>
     </div>
   );
