@@ -124,7 +124,7 @@ export function CompanionOverlay({
 
   useEffect(() => {
     let active = true;
-    fetch("/assets/companions/black-cat/manifest.json")
+    fetch("/api/companions/nebi")
       .then((res) => res.json())
       .then((data: CompanionManifest) => {
         if (active) {

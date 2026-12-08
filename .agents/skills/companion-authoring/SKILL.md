@@ -9,7 +9,8 @@ description: >-
 # Companion Authoring & Engine Boundaries
 
 Keep companion code split cleanly between the shared engine and each
-companion's own package (`frontend/public/assets/companions/<id>/`).
+companion's own package (`companion/<id>/`, containing `manifest.json`,
+`personality.md`, and `assets/`).
 
 ## General Engine Rules (Apply to Every Companion)
 
@@ -48,7 +49,7 @@ companion's own package (`frontend/public/assets/companions/<id>/`).
 
 ## Per-Companion Data (Unique to Each Companion, e.g., Nebi)
 
-- `name` (`"Nebi"`), personality prompt/voice, sprite strips, portraits,
-  `baseline_y`, `grab_anchor`, `locomotion` reach profile, and weighted
-  `idle_variations` pool live strictly inside that companion's folder and
-  `manifest.json`.
+- `name` (`"Nebi"`), personality prompt (`personality.md`), sprite strips and
+  portraits (`assets/`), `baseline_y`, `grab_anchor`, `locomotion` reach
+  profile, and weighted `idle_variations` pool live strictly inside
+  `companion/<id>/` and its `manifest.json`.

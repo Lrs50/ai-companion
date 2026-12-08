@@ -262,7 +262,7 @@ export function CompanionSprite({
       style={{
         width: `${widthPx}px`,
         height: `${heightPx}px`,
-        backgroundImage: `url(/assets/companions/${manifest.id}/${def.sprite})`,
+        backgroundImage: `url(/api/companions/${manifest.id}/assets/${def.sprite})`,
         backgroundPosition: `${offsetPx}px 0px`,
         backgroundSize: `${stripWidthPx}px ${heightPx}px`,
         backgroundRepeat: "no-repeat",

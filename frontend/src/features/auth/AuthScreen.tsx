@@ -52,7 +52,7 @@ export function AuthScreen({ onAuthenticated }: AuthScreenProps) {
               style={{
                 width: "96px",
                 height: "96px",
-                backgroundImage: "url(/assets/companions/black-cat/idle.png)",
+                backgroundImage: "url(/api/companions/nebi/assets/idle.png)",
                 backgroundPosition: "0px 0px",
                 backgroundSize: "576px 96px",
                 backgroundRepeat: "no-repeat",
