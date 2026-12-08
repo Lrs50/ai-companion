@@ -9,6 +9,7 @@ import {
 import type { ChatMessage } from "../../api/client";
 import type { SkyPhase } from "../skyline/celestial";
 import { CompanionSprite } from "./CompanionSprite";
+import { CozyCornerBed } from "./CozyCornerBed";
 import { type AnchorSurface, type MovementStep, planNavigationSteps } from "./navigation";
 import { SpeechBox } from "./SpeechBox";
 import {
@@ -694,34 +695,12 @@ export function CompanionOverlay({
 
   return (
     <>
-      <div
-        className="fixed right-3 bottom-1 pointer-events-none flex items-end gap-0 select-none"
+      <CozyCornerBed
+        lampOn={lampOn}
+        cushionRef={cushionRef}
+        className="fixed right-3 bottom-1 pointer-events-none"
         style={{ zIndex: "var(--z-grid)" }}
-        aria-hidden="true"
-      >
-        <div
-          ref={cushionRef}
-          data-perch="cozy_corner"
-          className="pixelated shrink-0"
-          style={{
-            width: "96px",
-            height: "96px",
-            backgroundImage: "url(/assets/props/cozy_cushion.png)",
-            backgroundSize: "96px 96px",
-            backgroundRepeat: "no-repeat",
-          }}
-        />
-        <div
-          className="pixelated shrink-0 -ml-5"
-          style={{
-            width: "96px",
-            height: "96px",
-            backgroundImage: `url(/assets/props/${lampOn ? "desk_lamp_on.png" : "desk_lamp_off.png"})`,
-            backgroundSize: "96px 96px",
-            backgroundRepeat: "no-repeat",
-          }}
-        />
-      </div>
+      />
 
       {manifest && (
         <div
