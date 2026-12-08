@@ -55,6 +55,9 @@ frontend change.
 4. **Verify interactive states & runtime health**
    - Exercise the affected UI flows (click, hover, focus ring, empty/error
      states, live API data rendering).
+   - Scan visible labels, badges, and empty states to confirm zero backend or
+     architecture jargon (e.g., storage tiers, provider/tool internals, slice
+     numbers) leaked into user-facing copy.
    - Confirm zero console errors and zero unexpected failed network requests
      (`4xx`/`5xx` or broken asset loads).
 
