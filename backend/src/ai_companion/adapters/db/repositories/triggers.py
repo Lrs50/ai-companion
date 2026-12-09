@@ -62,6 +62,10 @@ class SqlTriggerRepository:
         rows = (await self._session.scalars(stmt)).all()
         return [_row_to_trigger(row) for row in rows]
 
+    async def list_user_ids_with_enabled_triggers(self) -> list[str]:
+        stmt = select(CardTriggerRow.user_id).where(CardTriggerRow.enabled.is_(True)).distinct()
+        return list((await self._session.scalars(stmt)).all())
+
     async def get_trigger(self, *, user_id: str, trigger_id: str) -> CardTrigger | None:
         stmt = select(CardTriggerRow).where(
             CardTriggerRow.user_id == user_id,

@@ -11,6 +11,7 @@ from ai_companion.adapters.db.repositories import (
     SqlActionRepository,
     SqlAuthRepository,
     SqlChatRepository,
+    SqlCompanionEventRepository,
     SqlDashboardRepository,
     SqlMemoryRepository,
     SqlPreferencesRepository,
@@ -29,6 +30,7 @@ from ai_companion.services.actions import CompanionActionService
 from ai_companion.services.auth import AuthService
 from ai_companion.services.chat import ChatService
 from ai_companion.services.dashboard import DashboardService
+from ai_companion.services.heartbeat import HeartbeatService
 from ai_companion.services.memory import MemoryService
 from ai_companion.services.preferences import PreferencesService
 from ai_companion.services.triggers import TriggerService
@@ -158,11 +160,37 @@ def get_action_service(
     )
 
 
+def build_heartbeat_service(deps: RuntimeDeps, session: AsyncSession) -> HeartbeatService:
+    preferences_service = PreferencesService(
+        repo=SqlPreferencesRepository(session),
+        companion_catalog=deps.companion_catalog,
+    )
+    return HeartbeatService(
+        auth_repo=SqlAuthRepository(session),
+        dashboard_repo=SqlDashboardRepository(session),
+        memory_repo=SqlMemoryRepository(session),
+        trigger_repo=SqlTriggerRepository(session),
+        event_repo=SqlCompanionEventRepository(session),
+        preferences_service=preferences_service,
+        companion_catalog=deps.companion_catalog,
+        event_publisher=deps.event_broker,
+        agent_runner=deps.agent_runner,
+        default_heartbeat_model=deps.settings.default_heartbeat_model,
+    )
+
+
 def get_chat_service(
     deps: Annotated[RuntimeDeps, Depends(get_runtime_deps)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> ChatService:
     return build_chat_service(deps, session)
+
+
+def get_heartbeat_service(
+    deps: Annotated[RuntimeDeps, Depends(get_runtime_deps)],
+    session: Annotated[AsyncSession, Depends(get_db_session)],
+) -> HeartbeatService:
+    return build_heartbeat_service(deps, session)
 
 
 async def get_current_user(

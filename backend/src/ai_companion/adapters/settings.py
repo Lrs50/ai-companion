@@ -27,6 +27,7 @@ class Settings(BaseSettings):
     default_heartbeat_model: str = "gemini-flash-lite-latest"
     pi_idle_timeout_seconds: int = 300
     pi_turn_timeout_seconds: int = 90
+    heartbeat_interval_seconds: int = 60
     companion_root_dir: str = Field(default_factory=lambda: (REPO_ROOT / "companion").as_posix())
     pi_sessions_dir: str = Field(
         default_factory=lambda: (REPO_ROOT / "target" / "pi_sessions").as_posix()

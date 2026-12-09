@@ -29,9 +29,11 @@ from ai_companion.entrypoints.routes import chat as chat_routes
 from ai_companion.entrypoints.routes import companions as companions_routes
 from ai_companion.entrypoints.routes import dashboard as dashboard_routes
 from ai_companion.entrypoints.routes import events as events_routes
+from ai_companion.entrypoints.routes import heartbeat as heartbeat_routes
 from ai_companion.entrypoints.routes import memory as memory_routes
 from ai_companion.entrypoints.routes import preferences as preferences_routes
 from ai_companion.entrypoints.routes import triggers as triggers_routes
+from ai_companion.entrypoints.scheduler import HeartbeatScheduler
 from ai_companion.services.health import get_health
 
 _ = _models
@@ -55,6 +57,7 @@ def create_app(
     auto_create_tables: bool = True,
     agent_runner: AgentRunner | None = None,
     use_stub_agent: bool = False,
+    enable_scheduler: bool = True,
 ) -> FastAPI:
     resolved_settings = settings or Settings()
     engine, session_factory = create_engine_and_sessionmaker(resolved_settings.database_url)
@@ -89,14 +92,27 @@ def create_app(
         event_broker=event_broker,
     )
 
+    scheduler = (
+        HeartbeatScheduler(
+            deps=runtime_deps,
+            interval_seconds=resolved_settings.heartbeat_interval_seconds,
+        )
+        if enable_scheduler
+        else None
+    )
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         if auto_create_tables:
             async with engine.begin() as conn:
                 await conn.run_sync(Base.metadata.create_all)
+        if scheduler is not None:
+            scheduler.start()
         try:
             yield
         finally:
+            if scheduler is not None:
+                await scheduler.stop()
             if resolved_runner is not None:
                 await resolved_runner.shutdown()
             await engine.dispose()
@@ -138,6 +154,7 @@ def create_app(
     application.include_router(memory_routes.router)
     application.include_router(chat_routes.router)
     application.include_router(events_routes.router)
+    application.include_router(heartbeat_routes.router)
 
     return application
 

@@ -4,12 +4,18 @@ import json
 from collections.abc import AsyncGenerator, AsyncIterator
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import StreamingResponse
 
 from ai_companion.adapters.events import LiveEvent, UserEventBroker
 from ai_companion.domain.auth import User
-from ai_companion.entrypoints.deps import get_current_user, get_event_broker
+from ai_companion.domain.heartbeat import CompanionEvent, EventFeedbackRequest
+from ai_companion.entrypoints.deps import (
+    get_current_user,
+    get_event_broker,
+    get_heartbeat_service,
+)
+from ai_companion.services.heartbeat import HeartbeatService
 
 router = APIRouter(prefix="/api/events", tags=["events"])
 
@@ -70,4 +76,27 @@ async def stream_events(
             "Cache-Control": "no-cache",
             "X-Accel-Buffering": "no",
         },
+    )
+
+
+@router.get("/recent", response_model=list[CompanionEvent])
+async def list_recent_events(
+    current_user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[HeartbeatService, Depends(get_heartbeat_service)],
+    limit: Annotated[int, Query(ge=1, le=100)] = 20,
+) -> list[CompanionEvent]:
+    return await service.list_recent_events(user_id=current_user.id, limit=limit)
+
+
+@router.post("/{event_id}/feedback", response_model=CompanionEvent)
+async def submit_event_feedback(
+    event_id: str,
+    payload: EventFeedbackRequest,
+    current_user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[HeartbeatService, Depends(get_heartbeat_service)],
+) -> CompanionEvent:
+    return await service.record_feedback(
+        user_id=current_user.id,
+        event_id=event_id,
+        outcome=payload.outcome,
     )
