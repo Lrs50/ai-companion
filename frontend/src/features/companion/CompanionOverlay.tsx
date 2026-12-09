@@ -53,6 +53,11 @@ interface CompanionOverlayProps {
   onCancelAction?: (actionId: string) => Promise<void>;
   onUndoAction?: (actionId: string) => Promise<void>;
   liveMood?: CompanionMood | null;
+  chatOpen?: boolean;
+  onToggleChat?: () => void;
+  onCloseChat?: () => void;
+  onDockToDrawer?: () => void;
+  rightInsetPx?: number;
 }
 
 interface Point {
@@ -88,6 +93,11 @@ export function CompanionOverlay({
   onCancelAction,
   onUndoAction,
   liveMood,
+  chatOpen: controlledChatOpen,
+  onToggleChat,
+  onCloseChat,
+  onDockToDrawer,
+  rightInsetPx = 0,
 }: CompanionOverlayProps) {
   const [fetchedManifest, setFetchedManifest] = useState<CompanionManifest | null>(null);
   const manifest = providedManifest ?? fetchedManifest;
@@ -99,7 +109,24 @@ export function CompanionOverlay({
   const [flipX, setFlipX] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [dragTiltDeg, setDragTiltDeg] = useState(0);
-  const [chatOpen, setChatOpen] = useState(false);
+  const [internalChatOpen, setInternalChatOpen] = useState(false);
+  const chatOpen = controlledChatOpen ?? internalChatOpen;
+
+  const closeChat = useCallback(() => {
+    if (onCloseChat) {
+      onCloseChat();
+    } else {
+      setInternalChatOpen(false);
+    }
+  }, [onCloseChat]);
+
+  const toggleChat = useCallback(() => {
+    if (onToggleChat) {
+      onToggleChat();
+    } else {
+      setInternalChatOpen((prev) => !prev);
+    }
+  }, [onToggleChat]);
 
   const cushionRef = useRef<HTMLDivElement | null>(null);
   const perchRef = useRef<PerchSpot>(perch);
@@ -241,11 +268,14 @@ export function CompanionOverlay({
       spot: "page_bottom",
       surfaceY: window.innerHeight - 2,
       minX: Math.round(halfSprite + 8),
-      maxX: Math.round(window.innerWidth - halfSprite - 8),
+      maxX: Math.max(
+        Math.round(halfSprite + 16),
+        Math.round(window.innerWidth - rightInsetPx - halfSprite - 8),
+      ),
     });
 
     return anchors;
-  }, [sillRef, baseWidthPx]);
+  }, [sillRef, baseWidthPx, rightInsetPx]);
 
   const findDropTarget = useCallback(
     (dropX: number, dropY: number): { x: number; y: number; anchor: AnchorSurface } => {
@@ -740,7 +770,7 @@ export function CompanionOverlay({
       cancelMotion();
       busyRef.current = true;
       setDragging(true);
-      setChatOpen(false);
+      closeChat();
       setFlipX(false);
       setForcedFrame(null);
       setState("grabbed");
@@ -787,15 +817,13 @@ export function CompanionOverlay({
     }
 
     if (!active.moved) {
-      setChatOpen((prev) => {
-        const next = !prev;
-        if (next && !busyRef.current) {
-          setForcedFrame(null);
-          setState("happy");
-          schedule(() => setState("idle"), 1100);
-        }
-        return next;
-      });
+      const opening = !chatOpen;
+      toggleChat();
+      if (opening && !busyRef.current) {
+        setForcedFrame(null);
+        setState("happy");
+        schedule(() => setState("idle"), 1100);
+      }
       return;
     }
 
@@ -829,8 +857,11 @@ export function CompanionOverlay({
       <CozyCornerBed
         lampOn={lampOn}
         cushionRef={cushionRef}
-        className="fixed right-3 bottom-1 pointer-events-none"
-        style={{ zIndex: "var(--z-grid)" }}
+        className="fixed bottom-1 pointer-events-none transition-[right] duration-[180ms]"
+        style={{
+          right: `${rightInsetPx + 12}px`,
+          zIndex: "var(--z-grid)",
+        }}
       />
 
       {manifest && (
@@ -850,7 +881,7 @@ export function CompanionOverlay({
             onKeyDown={(e) => {
               if (e.key === "Enter" || e.key === " ") {
                 e.preventDefault();
-                setChatOpen((prev) => !prev);
+                toggleChat();
               }
             }}
             className={`pointer-events-auto fixed p-0 border-0 bg-transparent touch-none focus-visible:outline-2 focus-visible:outline-border-focus rounded-[4px] hover:drop-shadow-[0_0_4px_rgba(232,168,73,0.45)] ${
@@ -889,7 +920,8 @@ export function CompanionOverlay({
           messages={messages}
           sending={sendingChat}
           onSend={handleSendFromBox}
-          onClose={() => setChatOpen(false)}
+          onClose={closeChat}
+          onDockToDrawer={onDockToDrawer}
           streaming={streaming}
           quickChatThreadId={quickChatThreadId}
           busyActionIds={busyActionIds}

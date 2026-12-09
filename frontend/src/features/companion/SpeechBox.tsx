@@ -1,7 +1,18 @@
-import { type FormEvent, useEffect, useRef, useState } from "react";
-import { AlertCircle, ChevronDown, ChevronUp, Maximize2, Send, Square, X } from "lucide-react";
-import type { ChatMessage } from "../../api/client";
+import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
+import {
+  AlertCircle,
+  ChevronDown,
+  ChevronUp,
+  Maximize2,
+  PanelRightOpen,
+  Pin,
+  Send,
+  Square,
+  X,
+} from "lucide-react";
+import type { ChatMessage } from "../../api";
 import { ActionBannerList } from "../chat/ActionBannerList";
+import { MarkdownMessage } from "../chat/MarkdownMessage";
 import type { StreamingState } from "../chat/useCompanionChat";
 
 interface SpeechBoxProps {
@@ -15,6 +26,7 @@ interface SpeechBoxProps {
   sending: boolean;
   onSend: (content: string) => Promise<void>;
   onClose: () => void;
+  onDockToDrawer?: () => void;
   streaming?: StreamingState;
   quickChatThreadId?: string | null;
   busyActionIds?: Record<string, boolean>;
@@ -27,7 +39,8 @@ interface SpeechBoxProps {
   onUndoAction?: (actionId: string) => Promise<void>;
 }
 
-const QUICK_REPLIES = ["Hey", "Sky", "Memory"];
+const QUICK_REPLIES = ["Check my board", "Plan today"];
+const MAX_TEXTAREA_HEIGHT_PX = 96;
 
 function ToolBadges({ badges, keyPrefix }: { badges: string[]; keyPrefix: string }) {
   if (badges.length === 0) {
@@ -58,6 +71,7 @@ export function SpeechBox({
   sending,
   onSend,
   onClose,
+  onDockToDrawer,
   streaming,
   quickChatThreadId,
   busyActionIds,
@@ -71,7 +85,9 @@ export function SpeechBox({
 }: SpeechBoxProps) {
   const [draft, setDraft] = useState("");
   const [expanded, setExpanded] = useState(false);
+  const [pinned, setPinned] = useState(false);
   const boxRef = useRef<HTMLDivElement | null>(null);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const threadEndRef = useRef<HTMLDivElement | null>(null);
 
   const isThreadMatch =
@@ -90,12 +106,15 @@ export function SpeechBox({
     if (!open) {
       return;
     }
-    function handleKeyDown(event: KeyboardEvent) {
+    function handleKeyDown(event: KeyboardEvent | globalThis.KeyboardEvent) {
       if (event.key === "Escape") {
         onClose();
       }
     }
     function handlePointerDown(event: MouseEvent) {
+      if (pinned) {
+        return;
+      }
       const target = event.target as HTMLElement | null;
       if (!target) {
         return;
@@ -114,21 +133,33 @@ export function SpeechBox({
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("mousedown", handlePointerDown);
     };
-  }, [open, onClose]);
+  }, [open, pinned, onClose]);
 
   useEffect(() => {
-    if (open && expanded) {
-      threadEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    if (open && (expanded || isStreaming)) {
+      threadEndRef.current?.scrollIntoView({
+        behavior: isStreaming ? "auto" : "smooth",
+        block: "end",
+      });
     }
   }, [messages.length, open, expanded, isStreaming, streamPartialText, streamActivityLabel]);
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) {
+      return;
+    }
+    el.style.height = "auto";
+    el.style.height = `${Math.min(el.scrollHeight, MAX_TEXTAREA_HEIGHT_PX)}px`;
+  }, [draft]);
 
   if (!open) {
     return null;
   }
 
-  const boxWidth = 320;
   const viewportW = typeof window !== "undefined" ? window.innerWidth : 1280;
   const viewportH = typeof window !== "undefined" ? window.innerHeight : 800;
+  const boxWidth = Math.min(392, Math.max(300, viewportW - 24));
   const catCenterX = anchorX + spriteSize / 2;
   const placeBelow = anchorY < viewportH * 0.48;
 
@@ -139,14 +170,25 @@ export function SpeechBox({
 
   const latestAssistant = [...messages].reverse().find((m) => m.role === "assistant");
 
-  async function handleSubmit(event: FormEvent) {
-    event.preventDefault();
+  async function sendDraft() {
     const trimmed = draft.trim();
     if (!trimmed || isStreaming) {
       return;
     }
     setDraft("");
     await onSend(trimmed);
+  }
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault();
+    await sendDraft();
+  }
+
+  function handleTextareaKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      void sendDraft();
+    }
   }
 
   return (
@@ -180,7 +222,7 @@ export function SpeechBox({
       />
 
       <div className="flex items-center justify-between gap-2 border-b border-border-subtle pb-2">
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 min-w-0">
           <img
             src="/assets/icons/cat_mini.png"
             alt=""
@@ -189,9 +231,11 @@ export function SpeechBox({
             className="pixelated shrink-0"
             style={{ width: "24px", height: "24px" }}
           />
-          <span className="text-[13px] font-semibold text-ink-primary">{companionName}</span>
+          <span className="text-[13px] font-semibold text-ink-primary truncate">
+            {companionName}
+          </span>
         </div>
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
             onClick={() => setExpanded((prev) => !prev)}
@@ -200,6 +244,37 @@ export function SpeechBox({
             <span>{expanded ? "Compact" : `Thread (${messages.length})`}</span>
             {expanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
           </button>
+
+          <button
+            type="button"
+            aria-pressed={pinned}
+            onClick={() => setPinned((prev) => !prev)}
+            title={pinned ? "Unpin bubble" : "Pin bubble open while using cards"}
+            aria-label={pinned ? "Unpin bubble" : "Pin bubble"}
+            className={`h-6 px-1.5 rounded-[4px] border text-[11px] flex items-center gap-1 transition-colors cursor-pointer ${
+              pinned
+                ? "border-accent text-accent"
+                : "border-transparent text-ink-secondary hover:text-ink-primary hover:bg-hover"
+            }`}
+            style={pinned ? { backgroundColor: "var(--color-accent-muted)" } : undefined}
+          >
+            <Pin className="w-3 h-3" />
+            <span>{pinned ? "Pinned" : "Pin"}</span>
+          </button>
+
+          {onDockToDrawer && (
+            <button
+              type="button"
+              onClick={onDockToDrawer}
+              title="Dock chat panel beside dashboard"
+              aria-label="Dock chat panel"
+              className="h-6 px-1.5 rounded-[4px] border border-border-default bg-surface text-[11px] font-medium text-ink-primary hover:bg-hover flex items-center gap-1 transition-colors cursor-pointer"
+            >
+              <PanelRightOpen className="w-3 h-3" />
+              <span>Dock</span>
+            </button>
+          )}
+
           {onOpenFullChat && (
             <button
               type="button"
@@ -223,9 +298,9 @@ export function SpeechBox({
       </div>
 
       {expanded ? (
-        <div className="max-h-[210px] overflow-y-auto space-y-2 pr-1">
+        <div className="max-h-[300px] overflow-y-auto space-y-2 pr-1">
           {messages.length === 0 && !isStreaming ? (
-            <p className="text-[13px] text-ink-secondary">
+            <p className="text-[12.5px] text-ink-secondary">
               Nothing here yet, {displayName}. Send a message below.
             </p>
           ) : (
@@ -233,19 +308,23 @@ export function SpeechBox({
               {messages.map((msg) => (
                 <div
                   key={msg.id}
-                  className={`rounded-[4px] px-2.5 py-1.5 text-[12px] leading-[1.4] space-y-1.5 ${
+                  className={`rounded-[4px] px-2.5 py-2 text-[12.5px] leading-[1.45] space-y-1.5 ${
                     msg.role === "user"
-                      ? "bg-surface border border-border-default text-ink-primary ml-5"
-                      : "bg-inset border border-border-subtle text-ink-primary mr-3"
+                      ? "bg-surface border border-border-default text-ink-primary ml-6"
+                      : "bg-inset border border-border-subtle text-ink-primary mr-2"
                   }`}
                 >
                   <span className="block text-[10px] uppercase tracking-[0.04em] text-ink-muted">
                     {msg.role === "user" ? displayName : companionName}
                   </span>
-                  {msg.role === "assistant" && (
-                    <ToolBadges badges={msg.tool_badges} keyPrefix={msg.id} />
+                  {msg.role === "assistant" ? (
+                    <>
+                      <ToolBadges badges={msg.tool_badges} keyPrefix={msg.id} />
+                      <MarkdownMessage content={msg.content} compact />
+                    </>
+                  ) : (
+                    <p className="whitespace-pre-wrap break-words m-0">{msg.content}</p>
                   )}
-                  <p className="text-justify">{msg.content}</p>
                   {msg.actions.length > 0 &&
                     onConfirmAction &&
                     onCancelAction &&
@@ -262,7 +341,7 @@ export function SpeechBox({
                 </div>
               ))}
               {isStreaming && (
-                <div className="rounded-[4px] px-2.5 py-1.5 text-[12px] leading-[1.4] space-y-1.5 bg-inset border border-border-subtle text-ink-primary mr-3">
+                <div className="rounded-[4px] px-2.5 py-2 text-[12.5px] leading-[1.45] space-y-1.5 bg-inset border border-border-subtle text-ink-primary mr-2">
                   <span className="block text-[10px] uppercase tracking-[0.04em] text-ink-muted">
                     {companionName}
                   </span>
@@ -273,7 +352,7 @@ export function SpeechBox({
                     </p>
                   )}
                   {streamPartialText ? (
-                    <p className="text-justify">{streamPartialText}</p>
+                    <MarkdownMessage content={streamPartialText} compact />
                   ) : (
                     !streamActivityLabel && (
                       <p className="text-[11px] text-ink-muted animate-pulse">Thinking...</p>
@@ -286,7 +365,7 @@ export function SpeechBox({
           <div ref={threadEndRef} />
         </div>
       ) : (
-        <div className="max-h-[210px] overflow-y-auto space-y-2 pr-0.5">
+        <div className="max-h-[280px] overflow-y-auto space-y-2 pr-1">
           {isStreaming ? (
             <>
               <ToolBadges badges={streamToolBadges} keyPrefix="stream-compact" />
@@ -294,9 +373,7 @@ export function SpeechBox({
                 <p className="text-[12px] text-ink-muted animate-pulse">{streamActivityLabel}</p>
               )}
               {streamPartialText ? (
-                <p className="text-[13px] leading-[1.45] text-ink-primary text-justify">
-                  {streamPartialText}
-                </p>
+                <MarkdownMessage content={streamPartialText} compact />
               ) : (
                 !streamActivityLabel && (
                   <p className="text-[12px] text-ink-muted animate-pulse">Thinking...</p>
@@ -308,9 +385,10 @@ export function SpeechBox({
               {latestAssistant && (
                 <ToolBadges badges={latestAssistant.tool_badges} keyPrefix={latestAssistant.id} />
               )}
-              <p className="text-[13px] leading-[1.45] text-ink-primary text-justify">
-                {latestAssistant?.content ?? `Hey ${displayName}.`}
-              </p>
+              <MarkdownMessage
+                content={latestAssistant?.content ?? `Hey ${displayName}.`}
+                compact
+              />
               {latestAssistant &&
                 latestAssistant.actions.length > 0 &&
                 onConfirmAction &&
@@ -327,6 +405,7 @@ export function SpeechBox({
                 )}
             </>
           )}
+          <div ref={threadEndRef} />
         </div>
       )}
 
@@ -341,7 +420,7 @@ export function SpeechBox({
         </div>
       )}
 
-      {suggestFullChat && onOpenFullChat && (
+      {suggestFullChat && (onDockToDrawer || onOpenFullChat) && (
         <div
           className="rounded-[4px] border px-2.5 py-2 space-y-1.5"
           style={{
@@ -350,20 +429,31 @@ export function SpeechBox({
           }}
         >
           <p className="text-[12px] leading-[1.35] text-ink-primary">
-            This box is getting cramped. Move to the full chat?
+            This bubble is getting cramped. Dock beside your board or switch to full chat?
           </p>
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={onOpenFullChat}
-              className="px-2 py-0.5 rounded-[4px] bg-accent text-ink-on-accent text-[11px] font-semibold hover:bg-accent-hover active:scale-[0.98] transition-colors cursor-pointer"
-            >
-              Open Chat
-            </button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {onDockToDrawer && (
+              <button
+                type="button"
+                onClick={onDockToDrawer}
+                className="px-2 py-0.5 rounded-[4px] bg-accent text-ink-on-accent text-[11px] font-semibold hover:bg-accent-hover active:scale-[0.98] transition-colors cursor-pointer"
+              >
+                Dock to side
+              </button>
+            )}
+            {onOpenFullChat && (
+              <button
+                type="button"
+                onClick={onOpenFullChat}
+                className="px-2 py-0.5 rounded-[4px] bg-surface border border-border-strong text-[11px] font-medium text-ink-primary hover:bg-hover active:scale-[0.98] transition-colors cursor-pointer"
+              >
+                Open Chat
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onDismissSuggestFullChat?.()}
-              className="px-2 py-0.5 rounded-[4px] bg-surface border border-border-strong text-[11px] text-ink-secondary hover:text-ink-primary hover:border-border-focus active:scale-[0.98] transition-colors cursor-pointer"
+              className="px-2 py-0.5 rounded-[4px] bg-surface border border-border-default text-[11px] text-ink-secondary hover:text-ink-primary active:scale-[0.98] transition-colors cursor-pointer"
             >
               Stay
             </button>
@@ -371,7 +461,7 @@ export function SpeechBox({
         </div>
       )}
 
-      {messages.length <= 4 && !suggestFullChat && (
+      {messages.length <= 2 && !suggestFullChat && (
         <div className="flex flex-wrap gap-1.5">
           {QUICK_REPLIES.map((chip) => (
             <button
@@ -387,15 +477,18 @@ export function SpeechBox({
         </div>
       )}
 
-      <form onSubmit={(e) => void handleSubmit(e)} className="flex items-center gap-1.5">
-        <input
-          type="text"
+      <form onSubmit={(e) => void handleSubmit(e)} className="flex items-end gap-1.5">
+        <textarea
+          ref={textareaRef}
+          rows={1}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
-          placeholder="Say something..."
+          onKeyDown={handleTextareaKeyDown}
+          placeholder="Say something... (Shift+Enter for new line)"
           aria-label="Message companion"
           disabled={isStreaming}
-          className="flex-1 h-[30px] px-2.5 rounded-[4px] bg-inset border border-border-strong text-[12px] text-ink-primary placeholder:text-ink-muted focus:border-border-focus focus:outline-none disabled:opacity-60"
+          className="flex-1 resize-none min-h-[30px] px-2.5 py-1.5 rounded-[4px] bg-inset border border-border-strong text-[12px] leading-[1.4] text-ink-primary placeholder:text-ink-muted focus:border-border-focus focus:outline-none disabled:opacity-60"
+          style={{ maxHeight: `${MAX_TEXTAREA_HEIGHT_PX}px` }}
         />
         {isStreaming && onStopStreaming ? (
           <button

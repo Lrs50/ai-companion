@@ -94,9 +94,11 @@ def build_companion_system_prompt(
 ) -> str:
     surface_guidance = (
         "The user is messaging from the compact Dashboard SpeechBox. "
-        "Keep replies brief (1 to 3 sentences) and scannable."
+        "Keep replies brief (1 to 3 short sentences) and scannable. "
+        "Avoid long multi-point lists; if a question needs a fuller breakdown, "
+        "give the short takeaway and mention they can dock the side panel or open full chat."
         if surface == "speech_box"
-        else "The user is in the full Chat page. "
+        else "The user is in the full Chat page or docked Dashboard panel. "
         "Provide thorough, well-structured answers when helpful."
     )
     web_guidance = (

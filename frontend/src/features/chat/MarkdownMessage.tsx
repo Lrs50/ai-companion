@@ -4,6 +4,7 @@ import { Check, Copy } from "lucide-react";
 export interface MarkdownMessageProps {
   content: string;
   justified?: boolean;
+  compact?: boolean;
   className?: string;
 }
 
@@ -272,13 +273,16 @@ function CodeBlock({ code, language }: { code: string; language: string }) {
 export function MarkdownMessage({
   content,
   justified = false,
+  compact = false,
   className,
 }: MarkdownMessageProps) {
   const segments = splitSegments(content);
 
   return (
     <div
-      className={`space-y-2 leading-[1.5] text-ink-primary break-words ${className ?? ""}`.trim()}
+      className={`${
+        compact ? "space-y-1.5 text-[12.5px] leading-[1.48]" : "space-y-2 leading-[1.5]"
+      } text-ink-primary break-words ${className ?? ""}`.trim()}
     >
       {segments.map((segment, segIdx) => {
         if (segment.kind === "code") {
@@ -330,7 +334,10 @@ export function MarkdownMessage({
 
               if (block.kind === "ul") {
                 return (
-                  <ul key={blockKey} className="list-disc pl-5 space-y-1">
+                  <ul
+                    key={blockKey}
+                    className={`list-disc ${compact ? "pl-4 space-y-1" : "pl-5 space-y-1"}`}
+                  >
                     {block.items.map((item, itemIdx) => (
                       <li key={`${blockKey}-li-${itemIdx}`}>
                         {renderInline(item, `${blockKey}-li-${itemIdx}`)}
@@ -342,7 +349,10 @@ export function MarkdownMessage({
 
               if (block.kind === "ol") {
                 return (
-                  <ol key={blockKey} className="list-decimal pl-5 space-y-1">
+                  <ol
+                    key={blockKey}
+                    className={`list-decimal ${compact ? "pl-4 space-y-1" : "pl-5 space-y-1"}`}
+                  >
                     {block.items.map((item, itemIdx) => (
                       <li key={`${blockKey}-li-${itemIdx}`}>
                         {renderInline(item, `${blockKey}-li-${itemIdx}`)}

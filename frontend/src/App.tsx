@@ -1,7 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   type CardConfig,
   type CardLayoutItem,
+  type CardTrigger,
+  type CompanionNudgePayload,
   type CoreWidgetId,
   createCard,
   createSpace,
@@ -9,6 +11,8 @@ import {
   type DashboardSpace,
   deleteCard,
   deleteSpace,
+  type EventOutcome,
+  fetchAllTriggers,
   fetchCards,
   fetchCompanionManifest,
   fetchMe,
@@ -17,14 +21,21 @@ import {
   fetchSpaces,
   logoutUser,
   renameSpace,
+  runHeartbeatCheck,
   saveMemory,
   saveSpaceLayout,
+  type SendChatOptions,
+  submitEventFeedback,
   updateCard,
+  updatePreferences,
+  type UpdatePreferencesInput,
   type User,
   type UserMemory,
+  type UserPreferences,
 } from "./api";
 import { AuthScreen } from "./features/auth/AuthScreen";
 import { ChatPage } from "./features/chat/ChatPage";
+import { DashboardChatDrawer } from "./features/chat/DashboardChatDrawer";
 import { useCompanionChat } from "./features/chat/useCompanionChat";
 import { CompanionOverlay } from "./features/companion/CompanionOverlay";
 import type { CompanionManifest, CompanionStateName } from "./features/companion/types";
@@ -32,10 +43,21 @@ import { CardCatalogDrawer } from "./features/dashboard/CardCatalogDrawer";
 import { DashboardGrid } from "./features/dashboard/DashboardGrid";
 import { SettingsModal } from "./features/dashboard/SettingsModal";
 import { TopBar } from "./features/dashboard/TopBar";
+import { NudgeToast } from "./features/notifications/NudgeToast";
 import { getSkyPhase, getSkyPhaseVisual } from "./features/skyline/celestial";
 import { LivingSkyline } from "./features/skyline/LivingSkyline";
 
+const BROWSER_NOTIFICATIONS_KEY = "ai_companion_browser_notifications";
+
+function readBrowserNotificationsPref(): boolean {
+  if (typeof window === "undefined") {
+    return false;
+  }
+  return window.localStorage.getItem(BROWSER_NOTIFICATIONS_KEY) === "1";
+}
+
 type AppView = "dashboard" | "chat";
+type DashboardChatMode = "closed" | "bubble" | "drawer";
 
 function getInitialView(): AppView {
   if (typeof window !== "undefined" && window.location.hash === "#chat") {
@@ -76,15 +98,24 @@ export function App() {
   const [activeView, setActiveView] = useState<AppView>(getInitialView);
 
   const [manifest, setManifest] = useState<CompanionManifest | null>(null);
+  const [preferences, setPreferences] = useState<UserPreferences | null>(null);
   const [spaces, setSpaces] = useState<DashboardSpace[]>([]);
   const [activeSpaceId, setActiveSpaceId] = useState<string | null>(null);
   const [cards, setCards] = useState<DashboardCard[]>([]);
   const [memories, setMemories] = useState<UserMemory[]>([]);
+  const [triggers, setTriggers] = useState<CardTrigger[]>([]);
+  const [activeNudges, setActiveNudges] = useState<CompanionNudgePayload[]>([]);
+  const [busyNudgeId, setBusyNudgeId] = useState<string | null>(null);
+  const [browserNotificationsEnabled, setBrowserNotificationsEnabled] = useState<boolean>(
+    readBrowserNotificationsPref,
+  );
+  const [browserNotificationStatus, setBrowserNotificationStatus] = useState<string | null>(null);
 
   const [customizeMode, setCustomizeMode] = useState(false);
   const [catalogOpen, setCatalogOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [skylineCompact, setSkylineCompact] = useState(false);
+  const [dashboardChatMode, setDashboardChatMode] = useState<DashboardChatMode>("closed");
 
   const [liveMinutes, setLiveMinutes] = useState<number>(getCurrentMinutesOfDay);
   const [previewMinutes, setPreviewMinutes] = useState<number | null>(null);
@@ -151,12 +182,14 @@ export function App() {
   }, []);
 
   const loadWorkspaceData = useCallback(async () => {
-    const [loadedSpaces, loadedMemories] = await Promise.all([
+    const [loadedSpaces, loadedMemories, loadedTriggers] = await Promise.all([
       fetchSpaces(),
       fetchMemories(),
+      fetchAllTriggers(),
     ]);
     setSpaces(loadedSpaces);
     setMemories(loadedMemories);
+    setTriggers(loadedTriggers);
 
     const currentSpaceId = activeSpaceIdRef.current;
     const resolvedSpaceId =
@@ -170,6 +203,33 @@ export function App() {
       setCards(loadedCards);
     } else {
       setCards([]);
+    }
+  }, []);
+
+  const refreshTriggers = useCallback(async () => {
+    const loadedTriggers = await fetchAllTriggers();
+    setTriggers(loadedTriggers);
+  }, []);
+
+  const browserNotificationsRef = useRef(browserNotificationsEnabled);
+  browserNotificationsRef.current = browserNotificationsEnabled;
+
+  const pushNudge = useCallback((nudge: CompanionNudgePayload) => {
+    setActiveNudges((prev) => {
+      if (prev.some((item) => item.event_id === nudge.event_id)) {
+        return prev;
+      }
+      return [nudge, ...prev].slice(0, 5);
+    });
+    if (
+      browserNotificationsRef.current &&
+      typeof window !== "undefined" &&
+      "Notification" in window &&
+      window.Notification.permission === "granted"
+    ) {
+      new window.Notification(nudge.companion_name, {
+        body: nudge.message,
+      });
     }
   }, []);
 
@@ -191,6 +251,7 @@ export function App() {
     enabled: Boolean(user),
     onDashboardMutated: handleDashboardMutated,
     onCompanionSignal: handleCompanionSignal,
+    onCompanionNudge: pushNudge,
   });
 
   useEffect(() => {
@@ -199,6 +260,9 @@ export function App() {
       setActiveSpaceId(null);
       setCards([]);
       setMemories([]);
+      setTriggers([]);
+      setActiveNudges([]);
+      setPreferences(null);
       setManifest(null);
       return;
     }
@@ -207,7 +271,12 @@ export function App() {
     void loadWorkspaceData();
 
     fetchPreferences()
-      .then((prefs) => fetchCompanionManifest(prefs.active_companion_id))
+      .then((prefs) => {
+        if (active) {
+          setPreferences(prefs);
+        }
+        return fetchCompanionManifest(prefs.active_companion_id);
+      })
       .catch(() => fetchCompanionManifest("nebi"))
       .then((loadedManifest) => {
         if (active) {
@@ -253,14 +322,20 @@ export function App() {
 
   const handleOpenFullChat = useCallback(() => {
     chat.dismissSuggestFullChat();
+    setDashboardChatMode("closed");
     if (chat.quickChatThreadId) {
       void chat.selectThread(chat.quickChatThreadId);
     }
     selectView("chat");
   }, [chat, selectView]);
 
+  const handleDockToDrawer = useCallback(() => {
+    chat.dismissSuggestFullChat();
+    setDashboardChatMode("drawer");
+  }, [chat]);
+
   const handleSendQuickChat = useCallback(
-    async (content: string) => {
+    async (content: string, options?: SendChatOptions) => {
       let threadId = chat.quickChatThreadId;
       if (!threadId) {
         const created = await chat.createNewThread("Quick Chat");
@@ -269,6 +344,7 @@ export function App() {
       await chat.sendMessage(threadId, content, {
         surface: "speech_box",
         web_search: true,
+        ...options,
       });
     },
     [chat],
@@ -277,6 +353,107 @@ export function App() {
   const handleCreateTalk = useCallback(async () => {
     await chat.createNewThread();
   }, [chat]);
+
+  const triggersByCardId = useMemo(() => {
+    const grouped: Record<string, CardTrigger[]> = {};
+    for (const trigger of triggers) {
+      const existing = grouped[trigger.card_id];
+      if (existing) {
+        existing.push(trigger);
+      } else {
+        grouped[trigger.card_id] = [trigger];
+      }
+    }
+    return grouped;
+  }, [triggers]);
+
+  const handleNudgeFeedback = useCallback(
+    async (eventId: string, outcome: EventOutcome) => {
+      setBusyNudgeId(eventId);
+      try {
+        await submitEventFeedback(eventId, outcome);
+      } catch {
+        // Still dismiss toast locally so user is never stuck.
+      } finally {
+        setBusyNudgeId((current) => (current === eventId ? null : current));
+        setActiveNudges((prev) => prev.filter((item) => item.event_id !== eventId));
+      }
+    },
+    [],
+  );
+
+  const handleReplyToNudge = useCallback(
+    (nudge: CompanionNudgePayload) => {
+      void handleNudgeFeedback(nudge.event_id, "engaged");
+      if (chat.quickChatThreadId) {
+        void chat.selectThread(chat.quickChatThreadId);
+      }
+      if (activeView === "dashboard") {
+        setDashboardChatMode("drawer");
+      } else {
+        selectView("chat");
+      }
+    },
+    [activeView, chat, handleNudgeFeedback, selectView],
+  );
+
+  const handleUpdatePreferences = useCallback(async (input: UpdatePreferencesInput) => {
+    const updated = await updatePreferences(input);
+    setPreferences(updated);
+  }, []);
+
+  const handleToggleBrowserNotifications = useCallback(async () => {
+    setBrowserNotificationStatus(null);
+    if (browserNotificationsEnabled) {
+      setBrowserNotificationsEnabled(false);
+      window.localStorage.setItem(BROWSER_NOTIFICATIONS_KEY, "0");
+      return;
+    }
+    if (typeof window === "undefined" || !("Notification" in window)) {
+      setBrowserNotificationStatus("This browser does not support desktop notifications.");
+      return;
+    }
+    let permission = window.Notification.permission;
+    if (permission === "default") {
+      permission = await window.Notification.requestPermission();
+    }
+    if (permission === "granted") {
+      setBrowserNotificationsEnabled(true);
+      window.localStorage.setItem(BROWSER_NOTIFICATIONS_KEY, "1");
+    } else {
+      setBrowserNotificationStatus("Notification permission was denied in your browser.");
+    }
+  }, [browserNotificationsEnabled]);
+
+  const handleRunTestCheckIn = useCallback(async (): Promise<string> => {
+    const result = await runHeartbeatCheck(true);
+    if (result.status === "nudged" && result.event) {
+      const payload = result.event.payload;
+      const message = typeof payload.message === "string" ? payload.message : "";
+      if (message) {
+        pushNudge({
+          event_id: result.event.id,
+          topic: result.event.topic,
+          tier: result.event.tier ?? "gentle",
+          message,
+          mood: "alert",
+          card_id: typeof payload.card_id === "string" ? payload.card_id : null,
+          card_title: typeof payload.card_title === "string" ? payload.card_title : null,
+          trigger_id: typeof payload.trigger_id === "string" ? payload.trigger_id : null,
+          trigger_label: typeof payload.trigger_label === "string" ? payload.trigger_label : null,
+          companion_id:
+            typeof payload.companion_id === "string" ? payload.companion_id : (manifest?.id ?? "nebi"),
+          companion_name:
+            typeof payload.companion_name === "string"
+              ? payload.companion_name
+              : (manifest?.name ?? "Nebi"),
+          created_at: result.event.created_at,
+        });
+      }
+      return "Sent a check-in notification.";
+    }
+    return "No check-in needed right now.";
+  }, [manifest?.id, manifest?.name, pushNudge]);
 
   if (authChecking) {
     return (
@@ -368,6 +545,7 @@ export function App() {
     setCustomizeMode(false);
     setCatalogOpen(false);
     setSettingsOpen(false);
+    setDashboardChatMode("closed");
     selectView("dashboard");
   }
 
@@ -375,9 +553,7 @@ export function App() {
 
   return (
     <div
-      className={`${
-        activeView === "chat" ? "h-screen overflow-hidden" : "min-h-full"
-      } flex flex-col bg-canvas text-ink-primary relative`}
+      className="h-screen overflow-hidden flex flex-col bg-canvas text-ink-primary relative"
       style={
         activeView === "dashboard"
           ? {
@@ -415,25 +591,48 @@ export function App() {
             sillRef={sillRef}
           />
 
-          <main className="flex-1 flex flex-col min-h-0">
-            <DashboardGrid
-              cards={cards}
-              spaceName={activeSpace?.name ?? "Home"}
-              customizeMode={customizeMode}
-              memories={memories}
-              onOpenCatalog={() => setCatalogOpen(true)}
-              onUpdateCardConfig={handleUpdateCardConfig}
-              onDeleteCard={handleDeleteCard}
-              onSaveLayout={handleSaveLayout}
-              onSaveMemory={handleSaveMemory}
-            />
-          </main>
+          <div className="flex-1 flex min-h-0 overflow-hidden">
+            <main className="flex-1 flex flex-col min-w-0 min-h-0 overflow-y-auto">
+              <DashboardGrid
+                cards={cards}
+                spaceName={activeSpace?.name ?? "Home"}
+                customizeMode={customizeMode}
+                memories={memories}
+                triggersByCardId={triggersByCardId}
+                onTriggersChanged={refreshTriggers}
+                onOpenCatalog={() => setCatalogOpen(true)}
+                onUpdateCardConfig={handleUpdateCardConfig}
+                onDeleteCard={handleDeleteCard}
+                onSaveLayout={handleSaveLayout}
+                onSaveMemory={handleSaveMemory}
+              />
+            </main>
+
+            {dashboardChatMode === "drawer" && (
+              <DashboardChatDrawer
+                manifest={manifest}
+                displayName={user.display_name}
+                messages={chat.quickChatMessages}
+                quickChatThreadId={chat.quickChatThreadId}
+                streaming={chat.streaming}
+                busyActionIds={chat.busyActionIds}
+                onSend={handleSendQuickChat}
+                onStopStreaming={chat.stopStreaming}
+                onConfirmAction={chat.confirmAction}
+                onCancelAction={chat.cancelAction}
+                onUndoAction={chat.undoAction}
+                onSwitchToBubble={() => setDashboardChatMode("bubble")}
+                onOpenFullChat={handleOpenFullChat}
+                onClose={() => setDashboardChatMode("closed")}
+              />
+            )}
+          </div>
 
           <CompanionOverlay
             manifest={manifest}
             sillRef={sillRef}
             skylineCompact={skylineCompact}
-            cardsKey={cards.map((c) => `${c.id}:${c.x},${c.y},${c.w},${c.h}`).join("|")}
+            cardsKey={`${cards.map((c) => `${c.id}:${c.x},${c.y},${c.w},${c.h}`).join("|")}|drawer:${dashboardChatMode === "drawer" ? 1 : 0}`}
             skyPhase={skyPhase}
             lampOn={skyVisual.lampOn}
             displayName={user.display_name}
@@ -453,6 +652,13 @@ export function App() {
             onSendChat={handleSendQuickChat}
             requestedPerch={requestedPerch}
             onStatusChange={handleCatStatusChange}
+            chatOpen={dashboardChatMode === "bubble"}
+            onToggleChat={() =>
+              setDashboardChatMode((prev) => (prev === "closed" ? "bubble" : "closed"))
+            }
+            onCloseChat={() => setDashboardChatMode("closed")}
+            onDockToDrawer={handleDockToDrawer}
+            rightInsetPx={dashboardChatMode === "drawer" ? 400 : 0}
           />
 
           <CardCatalogDrawer
@@ -489,6 +695,16 @@ export function App() {
         />
       )}
 
+      {activeNudges[0] && (
+        <NudgeToast
+          nudge={activeNudges[0]}
+          manifest={manifest}
+          busy={busyNudgeId === activeNudges[0].event_id}
+          onReply={handleReplyToNudge}
+          onFeedback={(eventId, outcome) => void handleNudgeFeedback(eventId, outcome)}
+        />
+      )}
+
       <SettingsModal
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
@@ -503,6 +719,12 @@ export function App() {
         onCallCatToPerch={(spot) =>
           setRequestedPerch((prev) => ({ spot, seq: (prev?.seq ?? 0) + 1 }))
         }
+        preferences={preferences}
+        onUpdatePreferences={handleUpdatePreferences}
+        browserNotificationsEnabled={browserNotificationsEnabled}
+        browserNotificationStatus={browserNotificationStatus}
+        onToggleBrowserNotifications={handleToggleBrowserNotifications}
+        onRunTestCheckIn={handleRunTestCheckIn}
       />
     </div>
   );
