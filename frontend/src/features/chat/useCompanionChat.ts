@@ -20,6 +20,7 @@ import {
   type SendChatOptions,
 } from "../../api/chat";
 import { subscribeLiveEvents } from "../../api/events";
+import type { CompanionNudgePayload, NudgeTier } from "../../api/heartbeat";
 import type { CompanionMood } from "../../api/preferences";
 
 export interface StreamingState {
@@ -35,6 +36,7 @@ export interface UseCompanionChatOptions {
   enabled: boolean;
   onDashboardMutated: () => void;
   onCompanionSignal?: (signal: { mood: CompanionMood; perch: string | null }) => void;
+  onCompanionNudge?: (nudge: CompanionNudgePayload) => void;
 }
 
 export interface CompanionChatState {
@@ -94,6 +96,36 @@ function parseCompanionMood(value: unknown): CompanionMood | null {
     }
   }
   return null;
+}
+
+function parseNudgeTier(value: unknown): NudgeTier {
+  if (value === "ambient" || value === "gentle" || value === "important") {
+    return value;
+  }
+  return "gentle";
+}
+
+function parseCompanionNudge(data: Record<string, unknown>): CompanionNudgePayload | null {
+  const eventId = typeof data.event_id === "string" ? data.event_id : "";
+  const message = typeof data.message === "string" ? data.message.trim() : "";
+  if (!eventId || !message) {
+    return null;
+  }
+  return {
+    event_id: eventId,
+    topic: typeof data.topic === "string" ? data.topic : null,
+    tier: parseNudgeTier(data.tier),
+    message,
+    mood: parseCompanionMood(data.mood) ?? "alert",
+    card_id: typeof data.card_id === "string" ? data.card_id : null,
+    card_title: typeof data.card_title === "string" ? data.card_title : null,
+    trigger_id: typeof data.trigger_id === "string" ? data.trigger_id : null,
+    trigger_label: typeof data.trigger_label === "string" ? data.trigger_label : null,
+    companion_id: typeof data.companion_id === "string" ? data.companion_id : "nebi",
+    companion_name: typeof data.companion_name === "string" ? data.companion_name : "Nebi",
+    created_at:
+      typeof data.created_at === "string" ? data.created_at : new Date().toISOString(),
+  };
 }
 
 function orderThreads(threads: ChatThread[]): ChatThread[] {
@@ -162,6 +194,7 @@ export function useCompanionChat({
   enabled,
   onDashboardMutated,
   onCompanionSignal,
+  onCompanionNudge,
 }: UseCompanionChatOptions): CompanionChatState {
   const [threads, setThreads] = useState<ChatThread[]>([]);
   const [quickChatThreadId, setQuickChatThreadId] = useState<string | null>(null);
@@ -175,6 +208,7 @@ export function useCompanionChat({
 
   const onDashboardMutatedRef = useRef(onDashboardMutated);
   const onCompanionSignalRef = useRef(onCompanionSignal);
+  const onCompanionNudgeRef = useRef(onCompanionNudge);
   const enabledRef = useRef(enabled);
   const abortControllerRef = useRef<AbortController | null>(null);
   const streamingActiveRef = useRef(false);
@@ -187,6 +221,10 @@ export function useCompanionChat({
   useEffect(() => {
     onCompanionSignalRef.current = onCompanionSignal;
   }, [onCompanionSignal]);
+
+  useEffect(() => {
+    onCompanionNudgeRef.current = onCompanionNudge;
+  }, [onCompanionNudge]);
 
   useEffect(() => {
     enabledRef.current = enabled;
@@ -229,6 +267,14 @@ export function useCompanionChat({
         const perch = typeof event.data.perch === "string" ? event.data.perch : null;
         setLiveMood(mood);
         onCompanionSignalRef.current?.({ mood, perch });
+        return;
+      }
+      if (event.event === "companion_nudge") {
+        const nudge = parseCompanionNudge(event.data);
+        if (nudge) {
+          setLiveMood(nudge.mood);
+          onCompanionNudgeRef.current?.(nudge);
+        }
       }
     });
 

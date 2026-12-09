@@ -6,9 +6,10 @@ import { Plus } from "lucide-react";
 import type {
   CardConfig,
   CardLayoutItem,
+  CardTrigger,
   DashboardCard,
   UserMemory,
-} from "../../api/client";
+} from "../../api";
 import { PixelIcon } from "../../sdk";
 import { CoreCard } from "./CoreCardContent";
 
@@ -17,6 +18,8 @@ interface DashboardGridProps {
   spaceName: string;
   customizeMode: boolean;
   memories: UserMemory[];
+  triggersByCardId: Record<string, CardTrigger[]>;
+  onTriggersChanged: () => Promise<void>;
   onOpenCatalog: () => void;
   onUpdateCardConfig: (cardId: string, config: CardConfig) => Promise<void>;
   onDeleteCard: (cardId: string) => Promise<void>;
@@ -29,6 +32,8 @@ export function DashboardGrid({
   spaceName,
   customizeMode,
   memories,
+  triggersByCardId,
+  onTriggersChanged,
   onOpenCatalog,
   onUpdateCardConfig,
   onDeleteCard,
@@ -137,6 +142,8 @@ export function DashboardGrid({
               onDeleteCard={onDeleteCard}
               memories={memories}
               onSaveMemory={onSaveMemory}
+              triggers={triggersByCardId[card.id] ?? []}
+              onTriggersChanged={onTriggersChanged}
             />
           </div>
         ))}

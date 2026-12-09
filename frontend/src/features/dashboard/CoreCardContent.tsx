@@ -1,7 +1,14 @@
 import { type FormEvent, useEffect, useRef, useState } from "react";
 import { Check, Plus, Trash2 } from "lucide-react";
-import type { CardConfig, ChecklistItem, DashboardCard, UserMemory } from "../../api/client";
+import type {
+  CardConfig,
+  CardTrigger,
+  ChecklistItem,
+  DashboardCard,
+  UserMemory,
+} from "../../api";
 import { WidgetShell } from "../../sdk";
+import { CardTriggersPopover } from "./CardTriggersPopover";
 
 interface CoreCardProps {
   card: DashboardCard;
@@ -10,6 +17,8 @@ interface CoreCardProps {
   onDeleteCard: (cardId: string) => Promise<void>;
   memories: UserMemory[];
   onSaveMemory: (category: string, contentMd: string) => Promise<void>;
+  triggers: CardTrigger[];
+  onTriggersChanged: () => Promise<void>;
 }
 
 function NoteCard({
@@ -17,7 +26,12 @@ function NoteCard({
   customizeMode,
   onUpdateConfig,
   onDeleteCard,
-}: Pick<CoreCardProps, "card" | "customizeMode" | "onUpdateConfig" | "onDeleteCard">) {
+  triggers,
+  onTriggersChanged,
+}: Pick<
+  CoreCardProps,
+  "card" | "customizeMode" | "onUpdateConfig" | "onDeleteCard" | "triggers" | "onTriggersChanged"
+>) {
   const [content, setContent] = useState(card.config.content ?? "");
   const [saveLabel, setSaveLabel] = useState("Saved");
   const timerRef = useRef<number | null>(null);
@@ -47,13 +61,25 @@ function NoteCard({
     }, 450);
   }
 
+  const title = card.config.title ?? "Quick Note";
+
   return (
     <WidgetShell
-      title={card.config.title ?? "Quick Note"}
+      title={title}
       iconSrc="/assets/icons/note.png"
       metaText={saveLabel}
       customizeMode={customizeMode}
       onRemove={() => void onDeleteCard(card.id)}
+      headerActions={
+        <CardTriggersPopover
+          cardId={card.id}
+          cardTitle={title}
+          isChecklist={false}
+          checklistItems={[]}
+          triggers={triggers}
+          onTriggersChanged={onTriggersChanged}
+        />
+      }
     >
       <textarea
         value={content}
@@ -71,7 +97,12 @@ function ChecklistCard({
   customizeMode,
   onUpdateConfig,
   onDeleteCard,
-}: Pick<CoreCardProps, "card" | "customizeMode" | "onUpdateConfig" | "onDeleteCard">) {
+  triggers,
+  onTriggersChanged,
+}: Pick<
+  CoreCardProps,
+  "card" | "customizeMode" | "onUpdateConfig" | "onDeleteCard" | "triggers" | "onTriggersChanged"
+>) {
   const [items, setItems] = useState<ChecklistItem[]>(card.config.items ?? []);
   const [draft, setDraft] = useState("");
 
@@ -111,14 +142,25 @@ function ChecklistCard({
   }
 
   const doneCount = items.filter((item) => item.done).length;
+  const title = card.config.title ?? "Today's Tasks";
 
   return (
     <WidgetShell
-      title={card.config.title ?? "Today's Tasks"}
+      title={title}
       iconSrc="/assets/icons/checklist.png"
       metaText={`${doneCount}/${items.length}`}
       customizeMode={customizeMode}
       onRemove={() => void onDeleteCard(card.id)}
+      headerActions={
+        <CardTriggersPopover
+          cardId={card.id}
+          cardTitle={title}
+          isChecklist={true}
+          checklistItems={items}
+          triggers={triggers}
+          onTriggersChanged={onTriggersChanged}
+        />
+      }
     >
       <div className="flex-1 flex flex-col gap-2 min-h-0">
         <div className="flex-1 overflow-y-auto space-y-1.5 pr-0.5">
