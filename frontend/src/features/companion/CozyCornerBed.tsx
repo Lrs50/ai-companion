@@ -57,10 +57,10 @@ export function CozyCornerBed({
       >
         {lampOn && showLampGlow && (
           <div
-            className="pointer-events-none absolute -inset-x-4 -top-6 bottom-0 z-0"
+            className="pointer-events-none absolute -inset-x-12 -top-14 -bottom-4 z-0"
             style={{
               background:
-                "radial-gradient(circle at 68% 44%, rgba(232, 168, 73, 0.22) 0%, rgba(226, 137, 94, 0.08) 46%, transparent 72%)",
+                "radial-gradient(ellipse closest-side at 66% 52%, rgba(232, 168, 73, 0.24) 0%, rgba(226, 137, 94, 0.10) 42%, rgba(226, 137, 94, 0) 100%)",
             }}
           />
         )}
