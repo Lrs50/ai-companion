@@ -346,6 +346,7 @@ def build_heartbeat_user_prompt(
     candidates: list[DueTriggerCandidate],
     recent_events: list[CompanionEvent],
     now: datetime,
+    extension_summaries: list[tuple[str, str]] | None = None,
 ) -> str:
     candidate_lines: list[str] = []
     for candidate in candidates:
@@ -367,9 +368,19 @@ def build_heartbeat_user_prompt(
 
     history_block = "\n".join(recent_lines) if recent_lines else "No recent nudges sent."
     candidates_block = "\n".join(candidate_lines) if candidate_lines else "Manual check-in."
+    ext_section = ""
+    if extension_summaries:
+        ext_lines = [
+            f"- {ext_id}: {summary.strip()}"
+            for ext_id, summary in extension_summaries
+            if summary.strip()
+        ]
+        if ext_lines:
+            ext_section = "\n\nConnected extension status:\n" + "\n".join(ext_lines)
     return (
         "Due reminder candidates:\n"
-        f"{candidates_block}\n\n"
+        f"{candidates_block}"
+        f"{ext_section}\n\n"
         "Recent nudges you already sent:\n"
         f"{history_block}\n\n"
         "Pick the single best reminder to mention right now (or reply HEARTBEAT_OK if better to "

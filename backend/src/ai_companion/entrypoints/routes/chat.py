@@ -24,6 +24,7 @@ from ai_companion.domain.errors import DomainError, ValidationError
 from ai_companion.entrypoints.deps import (
     RuntimeDeps,
     build_chat_service,
+    build_extension_service,
     get_action_service,
     get_chat_service,
     get_current_user,
@@ -66,12 +67,17 @@ async def prewarm_companion(
                 user_id=current_user.id,
                 now=datetime.now(UTC),
             )
+        tools = get_core_tool_schemas(web_search_enabled=True)
+        ext_tools = await build_extension_service(deps).list_active_tools_for_user(
+            user_id=current_user.id
+        )
+        tools.extend(tool.schema for tool in ext_tools)
         task = asyncio.create_task(
             _run_prewarm(
                 runner=runner,
                 user_id=current_user.id,
                 model=model,
-                tools=get_core_tool_schemas(web_search_enabled=True),
+                tools=tools,
             )
         )
         _prewarm_tasks.add(task)

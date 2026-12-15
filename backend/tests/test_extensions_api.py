@@ -1,0 +1,259 @@
+import json
+from collections.abc import AsyncIterator
+from pathlib import Path
+
+import pytest
+from httpx import ASGITransport, AsyncClient
+
+from ai_companion.adapters.settings import Settings
+from ai_companion.domain.agent import AgentEvent, AgentTurnRequest, ToolExecutor, ToolSchema
+from ai_companion.entrypoints.api import create_app
+
+
+class _CapturingAgentRunner:
+    def __init__(self) -> None:
+        self.last_request: AgentTurnRequest | None = None
+        self.tool_result_summary: str | None = None
+
+    async def stream_turn(
+        self,
+        request: AgentTurnRequest,
+        tool_executor: ToolExecutor,
+    ) -> AsyncIterator[AgentEvent]:
+        self.last_request = request
+        result = await tool_executor.execute_tool(
+            tool_name="ext_sample_count_items",
+            arguments={},
+        )
+        self.tool_result_summary = result.summary
+        yield AgentEvent(type="token", text=f"You have {result.data.get('count', 0)} item(s).")
+        yield AgentEvent(type="done")
+
+    async def prewarm(self, *, user_id: str, model: str, tools: list[ToolSchema]) -> None:
+        _ = (user_id, model, tools)
+
+    async def abort_turn(self, *, user_id: str) -> bool:
+        _ = user_id
+        return False
+
+    async def shutdown(self) -> None:
+        return None
+
+
+def _create_sample_extension(root: Path) -> None:
+    ext_dir = root / "sample"
+    (ext_dir / "assets").mkdir(parents=True)
+    (ext_dir / "assets" / "icon.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (ext_dir / "manifest.json").write_text(
+        json.dumps(
+            {
+                "id": "sample",
+                "name": "Sample",
+                "description": "Sample extension for API tests.",
+                "pixel_icon": "assets/icon.png",
+                "auth": {
+                    "type": "oauth2",
+                    "provider": "google",
+                    "scopes": ["https://www.googleapis.com/auth/calendar.readonly"],
+                    "optional": True,
+                },
+                "config_fields": [
+                    {"key": "api_key", "label": "API Key", "type": "secret", "required": False},
+                    {"key": "label", "label": "Label", "type": "text", "default": "Main"},
+                ],
+                "widgets": [
+                    {
+                        "id": "sample.feed",
+                        "name": "Sample Feed",
+                        "renderer": "list",
+                        "config_schema": {
+                            "limit": {"type": "number", "label": "Limit", "default": 5}
+                        },
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (ext_dir / "extension.py").write_text(
+        "\n".join(
+            [
+                "from datetime import datetime",
+                "from ai_companion.domain.sdk import (",
+                "    ExtensionContext, ListItem, ListWidget, RecordInput, WorldStateSlice,",
+                "    agent_tool, summarize, sync, widget, widget_action,",
+                ")",
+                "@sync",
+                "async def sync_sample(ctx: ExtensionContext, now: datetime) -> None:",
+                "    await ctx.records.upsert(",
+                "        RecordInput(",
+                "            record_type='item',",
+                "            external_id='seed-1',",
+                "            occurred_at=now,",
+                "            payload={'title': 'Synced item'},",
+                "        )",
+                "    )",
+                "@summarize",
+                "async def summarize_sample(",
+                "    ctx: ExtensionContext, now: datetime",
+                ") -> WorldStateSlice:",
+                "    _ = now",
+                "    rows = await ctx.records.query(record_type='item', limit=20)",
+                "    return WorldStateSlice(",
+                "        summary=f'Sample has {len(rows)} tracked item(s).',",
+                "        metrics={'count': len(rows)},",
+                "    )",
+                "@widget('sample.feed')",
+                "async def feed_widget(",
+                "    ctx: ExtensionContext, config: dict[str, object], now: datetime",
+                ") -> ListWidget:",
+                "    _ = (config, now)",
+                "    rows = await ctx.records.query(record_type='item', limit=10)",
+                "    return ListWidget(",
+                "        items=[",
+                "            ListItem(id=r.external_id, title=str(r.payload['title']))",
+                "            for r in rows",
+                "        ]",
+                "    )",
+                "@widget_action('add_item')",
+                "async def add_item(",
+                "    ctx: ExtensionContext, payload: dict[str, object], now: datetime",
+                ") -> dict[str, object]:",
+                "    title = str(payload.get('title', 'Untitled'))",
+                '    ext_id = f\'manual-{title.lower().replace(" ", "-")}\'',
+                "    await ctx.records.upsert(",
+                "        RecordInput(",
+                "            record_type='item',",
+                "            external_id=ext_id,",
+                "            occurred_at=now,",
+                "            payload={'title': title},",
+                "        )",
+                "    )",
+                "    return {'id': ext_id, 'title': title}",
+                "@agent_tool",
+                "async def count_items(ctx: ExtensionContext) -> dict[str, object]:",
+                "    '''Count tracked sample items.'''",
+                "    rows = await ctx.records.query(record_type='item', limit=50)",
+                "    return {'count': len(rows), 'summary': f'Found {len(rows)} sample items.'}",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+
+@pytest.mark.asyncio
+async def test_extensions_api_end_to_end_and_nebi_integration(tmp_path: Path) -> None:
+    ext_root = tmp_path / "extensions"
+    _create_sample_extension(ext_root)
+    db_file = (tmp_path / "ext_api.db").as_posix()
+    settings = Settings(
+        database_url=f"sqlite+aiosqlite:///{db_file}",
+        extensions_root_dir=ext_root.as_posix(),
+        encryption_key_file=(tmp_path / ".key").as_posix(),
+        oauth_google_client_id="google-cid",
+        oauth_google_client_secret="google-csec",
+        gemini_key="",
+        gemini_api_key="",
+    )
+    runner = _CapturingAgentRunner()
+    app = create_app(settings, agent_runner=runner, enable_scheduler=False)
+
+    async with (
+        app.router.lifespan_context(app),
+        AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client,
+    ):
+        reg = await client.post(
+            "/api/auth/register",
+            json={
+                "email": "ext@example.com",
+                "display_name": "Ext User",
+                "password": "password1234",
+            },
+        )
+        assert reg.status_code == 201
+
+        # 1. List catalog
+        cat_res = await client.get("/api/extensions")
+        assert cat_res.status_code == 200
+        catalog = cat_res.json()
+        assert len(catalog) == 1
+        assert catalog[0]["manifest"]["id"] == "sample"
+        assert catalog[0]["oauth_configured"] is True
+        assert catalog[0]["state"]["enabled"] is False
+
+        # 2. Save config + secret (secret never echoed back)
+        cfg_res = await client.put(
+            "/api/extensions/sample/config",
+            json={"enabled": True, "config": {"label": "Work"}, "secrets": {"api_key": "top-sec"}},
+        )
+        assert cfg_res.status_code == 200
+        cfg_body = cfg_res.json()
+        assert cfg_body["state"]["enabled"] is True
+        assert cfg_body["state"]["config"] == {"label": "Work"}
+        assert cfg_body["state"]["configured_secret_keys"] == ["api_key"]
+        assert "top-sec" not in cfg_res.text
+
+        # 3. Manual sync + widget data + widget action
+        sync_res = await client.post("/api/extensions/sample/sync")
+        assert sync_res.status_code == 200
+        assert sync_res.json()["sync_status"] == "ok"
+        assert "1 tracked item" in sync_res.json()["summary"]
+
+        action_res = await client.post(
+            "/api/extensions/sample/actions/add_item",
+            json={"payload": {"title": "Dentist"}},
+        )
+        assert action_res.status_code == 200
+        assert action_res.json()["ok"] is True
+
+        data_res = await client.post("/api/extensions/sample/widgets/sample.feed/data", json={})
+        assert data_res.status_code == 200
+        data_body = data_res.json()
+        assert data_body["status"] == "ready"
+        assert len(data_body["payload"]["items"]) == 2
+
+        # 4. Dashboard card creation for extension widget + unknown widget rejection
+        spaces = (await client.get("/api/spaces")).json()
+        space_id = spaces[0]["id"]
+        card_res = await client.post(
+            f"/api/spaces/{space_id}/cards",
+            json={"widget_id": "sample.feed", "x": 0, "y": 0, "w": 4, "h": 3},
+        )
+        assert card_res.status_code == 201
+        card_body = card_res.json()
+        assert card_body["extension_id"] == "sample"
+        assert card_body["config"]["title"] == "Sample Feed"
+        assert card_body["config"]["widget_config"] == {"limit": 5}
+
+        bad_card = await client.post(
+            f"/api/spaces/{space_id}/cards",
+            json={"widget_id": "unknown.widget", "x": 0, "y": 0, "w": 4, "h": 3},
+        )
+        assert bad_card.status_code == 422
+
+        # 5. OAuth start redirect + asset serving + traversal protection
+        oauth_res = await client.get("/api/extensions/sample/oauth/start", follow_redirects=False)
+        assert oauth_res.status_code == 302
+        location = oauth_res.headers["location"]
+        assert "accounts.google.com" in location
+        assert "code_challenge_method=S256" in location
+
+        asset_ok = await client.get("/api/extensions/sample/assets/icon.png")
+        assert asset_ok.status_code == 200
+        asset_traversal = await client.get("/api/extensions/sample/assets/../manifest.json")
+        assert asset_traversal.status_code == 404
+
+        # 6. Nebi receives extension tool + WorldStateSlice in system prompt
+        chat_res = await client.post(
+            "/api/chat/messages",
+            json={"content": "How many sample items do I have?", "surface": "chat_page"},
+        )
+        assert chat_res.status_code == 201
+        chat_body = chat_res.json()
+        assert "2 item(s)" in chat_body["assistant_message"]["content"]
+        assert "Checked Sample" in chat_body["assistant_message"]["tool_badges"]
+        assert runner.last_request is not None
+        assert "## Connected Extensions" in runner.last_request.system_prompt
+        assert "Sample has 2 tracked item(s)." in runner.last_request.system_prompt
+        tool_names = [t.name for t in runner.last_request.tools]
+        assert "ext_sample_count_items" in tool_names

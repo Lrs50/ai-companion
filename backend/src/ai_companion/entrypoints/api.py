@@ -7,9 +7,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
 from ai_companion.adapters.companions import FileCompanionCatalog
+from ai_companion.adapters.crypto import resolve_fernet_cipher
 from ai_companion.adapters.db import models as _models
 from ai_companion.adapters.db.base import Base, create_engine_and_sessionmaker
 from ai_companion.adapters.events import UserEventBroker
+from ai_companion.adapters.extensions import FileExtensionRegistry, OAuthManager
 from ai_companion.adapters.pi import PiRpcAgentRunner
 from ai_companion.adapters.security import Argon2PasswordHasher
 from ai_companion.adapters.settings import Settings
@@ -29,6 +31,7 @@ from ai_companion.entrypoints.routes import chat as chat_routes
 from ai_companion.entrypoints.routes import companions as companions_routes
 from ai_companion.entrypoints.routes import dashboard as dashboard_routes
 from ai_companion.entrypoints.routes import events as events_routes
+from ai_companion.entrypoints.routes import extensions as extensions_routes
 from ai_companion.entrypoints.routes import heartbeat as heartbeat_routes
 from ai_companion.entrypoints.routes import memory as memory_routes
 from ai_companion.entrypoints.routes import preferences as preferences_routes
@@ -62,6 +65,14 @@ def create_app(
     resolved_settings = settings or Settings()
     engine, session_factory = create_engine_and_sessionmaker(resolved_settings.database_url)
     companion_catalog = FileCompanionCatalog(Path(resolved_settings.companion_root_dir))
+    extension_registry = FileExtensionRegistry(Path(resolved_settings.extensions_root_dir))
+    secret_cipher = resolve_fernet_cipher(
+        resolved_settings.encryption_key,
+        Path(resolved_settings.encryption_key_file),
+    )
+    oauth_manager = OAuthManager(
+        credentials_resolver=resolved_settings.get_oauth_client_credentials,
+    )
     web_searcher = GeminiWebSearcher(
         api_key=resolved_settings.resolved_gemini_api_key,
         model=resolved_settings.default_chat_model,
@@ -87,6 +98,9 @@ def create_app(
         session_factory=session_factory,
         hasher=Argon2PasswordHasher(),
         companion_catalog=companion_catalog,
+        extension_registry=extension_registry,
+        secret_cipher=secret_cipher,
+        oauth_manager=oauth_manager,
         agent_runner=resolved_runner,
         web_searcher=web_searcher,
         event_broker=event_broker,
@@ -154,6 +168,7 @@ def create_app(
     application.include_router(memory_routes.router)
     application.include_router(chat_routes.router)
     application.include_router(events_routes.router)
+    application.include_router(extensions_routes.router)
     application.include_router(heartbeat_routes.router)
 
     return application

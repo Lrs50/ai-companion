@@ -4,7 +4,11 @@ import logging
 from datetime import UTC, datetime
 
 from ai_companion.adapters.db.repositories import SqlTriggerRepository
-from ai_companion.entrypoints.deps import RuntimeDeps, build_heartbeat_service
+from ai_companion.entrypoints.deps import (
+    RuntimeDeps,
+    build_extension_service,
+    build_heartbeat_service,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -37,11 +41,17 @@ class HeartbeatScheduler:
         self._task = None
 
     async def run_once(self) -> None:
+        now = datetime.now(UTC)
+        try:
+            ext_service = build_extension_service(self._deps)
+            await ext_service.sync_due_extensions(now=now)
+        except Exception:
+            logger.exception("Scheduled extension sync failed")
+
         async with self._deps.session_factory() as session:
             trigger_repo = SqlTriggerRepository(session)
             user_ids = await trigger_repo.list_user_ids_with_enabled_triggers()
 
-        now = datetime.now(UTC)
         for user_id in user_ids:
             try:
                 async with self._deps.session_factory() as session:

@@ -20,6 +20,7 @@ class CardConfig(BaseModel):
     content: str | None = Field(default=None, max_length=8000)
     items: list[ChecklistItem] | None = None
     category: str | None = Field(default=None, max_length=64)
+    widget_config: dict[str, str | int | float | bool | None] | None = None
 
 
 class DashboardSpace(BaseModel):
@@ -54,7 +55,7 @@ class DashboardCard(BaseModel):
 
 
 class CreateCardRequest(BaseModel):
-    widget_id: CoreWidgetId
+    widget_id: str = Field(min_length=3, max_length=64)
     extension_id: str | None = None
     x: int = Field(default=0, ge=0, lt=GRID_COLUMNS)
     y: int = Field(default=0, ge=0, le=200)
@@ -83,7 +84,7 @@ class BatchLayoutRequest(BaseModel):
     items: list[CardLayoutItem]
 
 
-def default_card_config(widget_id: CoreWidgetId, config: CardConfig) -> CardConfig:
+def default_card_config(widget_id: str, config: CardConfig) -> CardConfig:
     if widget_id == "core.note":
         return CardConfig(
             title=config.title or "Quick Note",
@@ -94,9 +95,14 @@ def default_card_config(widget_id: CoreWidgetId, config: CardConfig) -> CardConf
             title=config.title or "Today's Tasks",
             items=config.items if config.items is not None else [],
         )
+    if widget_id == "core.memory":
+        return CardConfig(
+            title=config.title or "Companion Memory",
+            category=config.category or "profile",
+        )
     return CardConfig(
-        title=config.title or "Companion Memory",
-        category=config.category or "profile",
+        title=config.title or widget_id,
+        widget_config=dict(config.widget_config) if config.widget_config is not None else {},
     )
 
 

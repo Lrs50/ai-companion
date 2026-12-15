@@ -7,17 +7,24 @@ from fastapi import Depends, Request
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from ai_companion.adapters.companions import FileCompanionCatalog
+from ai_companion.adapters.crypto import FernetSecretCipher
 from ai_companion.adapters.db.repositories import (
     SqlActionRepository,
     SqlAuthRepository,
     SqlChatRepository,
     SqlCompanionEventRepository,
     SqlDashboardRepository,
+    SqlExtensionRepository,
     SqlMemoryRepository,
     SqlPreferencesRepository,
     SqlTriggerRepository,
 )
 from ai_companion.adapters.events import UserEventBroker
+from ai_companion.adapters.extensions import (
+    FileExtensionRegistry,
+    HostExtensionContextFactory,
+    OAuthManager,
+)
 from ai_companion.adapters.security import (
     Argon2PasswordHasher,
     generate_session_token,
@@ -30,6 +37,7 @@ from ai_companion.services.actions import CompanionActionService
 from ai_companion.services.auth import AuthService
 from ai_companion.services.chat import ChatService
 from ai_companion.services.dashboard import DashboardService
+from ai_companion.services.extensions import ExtensionService
 from ai_companion.services.heartbeat import HeartbeatService
 from ai_companion.services.memory import MemoryService
 from ai_companion.services.preferences import PreferencesService
@@ -42,6 +50,9 @@ class RuntimeDeps:
     session_factory: async_sessionmaker[AsyncSession]
     hasher: Argon2PasswordHasher
     companion_catalog: FileCompanionCatalog
+    extension_registry: FileExtensionRegistry
+    secret_cipher: FernetSecretCipher
+    oauth_manager: OAuthManager
     agent_runner: AgentRunner | None
     web_searcher: WebSearcher
     event_broker: UserEventBroker
@@ -75,6 +86,28 @@ def get_event_broker(
     return deps.event_broker
 
 
+def build_extension_service(deps: RuntimeDeps) -> ExtensionService:
+    ext_repo = SqlExtensionRepository(deps.session_factory)
+    ctx_factory = HostExtensionContextFactory(
+        repo=ext_repo,
+        cipher=deps.secret_cipher,
+        oauth_manager=deps.oauth_manager,
+    )
+    return ExtensionService(
+        registry=deps.extension_registry,
+        repo=ext_repo,
+        cipher=deps.secret_cipher,
+        oauth=deps.oauth_manager,
+        context_factory=ctx_factory,
+    )
+
+
+def get_extension_service(
+    deps: Annotated[RuntimeDeps, Depends(get_runtime_deps)],
+) -> ExtensionService:
+    return build_extension_service(deps)
+
+
 def build_chat_service(deps: RuntimeDeps, session: AsyncSession) -> ChatService:
     dashboard_repo = SqlDashboardRepository(session)
     memory_repo = SqlMemoryRepository(session)
@@ -99,6 +132,7 @@ def build_chat_service(deps: RuntimeDeps, session: AsyncSession) -> ChatService:
         companion_catalog=deps.companion_catalog,
         agent_runner=deps.agent_runner,
         web_searcher=deps.web_searcher,
+        extension_service=build_extension_service(deps),
         default_chat_model=deps.settings.default_chat_model,
     )
 
@@ -119,9 +153,13 @@ def get_auth_service(
 
 
 def get_dashboard_service(
+    deps: Annotated[RuntimeDeps, Depends(get_runtime_deps)],
     session: Annotated[AsyncSession, Depends(get_db_session)],
 ) -> DashboardService:
-    return DashboardService(repo=SqlDashboardRepository(session))
+    return DashboardService(
+        repo=SqlDashboardRepository(session),
+        extension_registry=deps.extension_registry,
+    )
 
 
 def get_memory_service(
@@ -176,6 +214,7 @@ def build_heartbeat_service(deps: RuntimeDeps, session: AsyncSession) -> Heartbe
         event_publisher=deps.event_broker,
         agent_runner=deps.agent_runner,
         default_heartbeat_model=deps.settings.default_heartbeat_model,
+        extension_repo=SqlExtensionRepository(deps.session_factory),
     )
 
 

@@ -2,8 +2,10 @@ import uuid
 from datetime import datetime
 
 from ai_companion.domain.dashboard import (
+    CORE_WIDGET_IDS,
     GRID_COLUMNS,
     BatchLayoutRequest,
+    CardConfig,
     CreateCardRequest,
     CreateSpaceRequest,
     DashboardCard,
@@ -14,6 +16,7 @@ from ai_companion.domain.dashboard import (
     default_card_config,
 )
 from ai_companion.domain.errors import NotFoundError, ValidationError
+from ai_companion.domain.extensions import ExtensionRegistry
 
 
 def _validate_bounds(*, x: int, w: int) -> None:
@@ -22,8 +25,14 @@ def _validate_bounds(*, x: int, w: int) -> None:
 
 
 class DashboardService:
-    def __init__(self, repo: DashboardRepository) -> None:
+    def __init__(
+        self,
+        repo: DashboardRepository,
+        *,
+        extension_registry: ExtensionRegistry | None = None,
+    ) -> None:
         self._repo = repo
+        self._extension_registry = extension_registry
 
     async def list_spaces(self, user_id: str) -> list[DashboardSpace]:
         return await self._repo.list_spaces(user_id)
@@ -89,17 +98,45 @@ class DashboardService:
         if space is None:
             raise NotFoundError("Workspace not found.")
         _validate_bounds(x=payload.x, w=payload.w)
+        resolved_extension_id = payload.extension_id
+        resolved_config: CardConfig
+
+        if payload.widget_id in CORE_WIDGET_IDS:
+            resolved_extension_id = None
+            resolved_config = default_card_config(payload.widget_id, payload.config)
+        else:
+            owner = (
+                self._extension_registry.find_widget_owner(payload.widget_id)
+                if self._extension_registry is not None
+                else None
+            )
+            if owner is None:
+                raise ValidationError(f"Unknown widget '{payload.widget_id}'.")
+            ext, widget_decl = owner
+            resolved_extension_id = ext.manifest.id
+            defaults: dict[str, str | int | float | bool | None] = {
+                key: spec.default
+                for key, spec in widget_decl.config_schema.items()
+                if spec.default is not None
+            }
+            if payload.config.widget_config:
+                defaults.update(payload.config.widget_config)
+            resolved_config = CardConfig(
+                title=payload.config.title or widget_decl.name,
+                widget_config=defaults,
+            )
+
         card = DashboardCard(
             id=str(uuid.uuid4()),
             user_id=user_id,
             space_id=space_id,
-            extension_id=payload.extension_id,
+            extension_id=resolved_extension_id,
             widget_id=payload.widget_id,
             x=payload.x,
             y=payload.y,
             w=payload.w,
             h=payload.h,
-            config=default_card_config(payload.widget_id, payload.config),
+            config=resolved_config,
             created_at=now,
             updated_at=now,
         )

@@ -10,6 +10,7 @@ from ai_companion.domain.agent import (
 from ai_companion.domain.auth import AuthRepository
 from ai_companion.domain.companion import CompanionCatalog, CompanionProfile
 from ai_companion.domain.dashboard import DashboardCard, DashboardRepository
+from ai_companion.domain.extensions import ExtensionRepository
 from ai_companion.domain.heartbeat import (
     CompanionEvent,
     CompanionEventRepository,
@@ -60,6 +61,7 @@ class HeartbeatService:
         event_publisher: EventPublisher,
         agent_runner: AgentRunner | None,
         default_heartbeat_model: str,
+        extension_repo: ExtensionRepository | None = None,
     ) -> None:
         self._auth_repo = auth_repo
         self._dashboard_repo = dashboard_repo
@@ -71,6 +73,7 @@ class HeartbeatService:
         self._event_publisher = event_publisher
         self._agent_runner = agent_runner
         self._default_heartbeat_model = default_heartbeat_model
+        self._extension_repo = extension_repo
 
     async def list_recent_events(
         self,
@@ -149,6 +152,11 @@ class HeartbeatService:
             )
 
         memories = await self._memory_repo.list_memories(user_id)
+        slices = (
+            await self._extension_repo.list_world_state_slices(user_id=user_id)
+            if self._extension_repo is not None
+            else []
+        )
         system_prompt = build_heartbeat_system_prompt(
             companion=companion,
             display_name=display_name,
@@ -159,6 +167,7 @@ class HeartbeatService:
             candidates=candidates,
             recent_events=recent_events,
             now=now,
+            extension_summaries=[(s.extension_id, s.summary) for s in slices],
         )
         request = AgentTurnRequest(
             user_id=user_id,

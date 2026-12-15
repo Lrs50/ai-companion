@@ -91,6 +91,7 @@ def build_companion_system_prompt(
     now: datetime,
     surface: Literal["speech_box", "chat_page"],
     web_search_enabled: bool,
+    extension_summaries: list[tuple[str, str]] | None = None,
 ) -> str:
     surface_guidance = (
         "The user is messaging from the compact Dashboard SpeechBox. "
@@ -151,6 +152,14 @@ def build_companion_system_prompt(
         f"## Dashboard Overview\n{spaces_section}",
         f"## Saved User Memories\n{memories_section}",
     ]
+    if extension_summaries:
+        ext_lines = [
+            f"### {ext_id}\n{summary.strip()}"
+            for ext_id, summary in extension_summaries
+            if summary.strip()
+        ]
+        if ext_lines:
+            sections.append("## Connected Extensions\n" + "\n\n".join(ext_lines))
     return "\n\n".join(part for part in sections if part)
 
 

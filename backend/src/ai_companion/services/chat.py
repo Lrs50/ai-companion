@@ -39,6 +39,7 @@ from ai_companion.domain.errors import DomainError, NotFoundError, ValidationErr
 from ai_companion.domain.memory import MemoryRepository
 from ai_companion.domain.triggers import CardTrigger, TriggerRepository
 from ai_companion.services.actions import CompanionActionService
+from ai_companion.services.extensions import ExtensionService
 from ai_companion.services.preferences import PreferencesService
 from ai_companion.services.tools import CompanionToolExecutor, get_core_tool_schemas
 
@@ -131,6 +132,7 @@ class ChatService:
         companion_catalog: CompanionCatalog | None = None,
         agent_runner: AgentRunner | None = None,
         web_searcher: WebSearcher | None = None,
+        extension_service: ExtensionService | None = None,
         default_chat_model: str = "gemini-flash-latest",
     ) -> None:
         self._repo = repo
@@ -142,6 +144,7 @@ class ChatService:
         self._companion_catalog = companion_catalog
         self._agent_runner = agent_runner
         self._web_searcher = web_searcher
+        self._extension_service = extension_service
         self._default_chat_model = default_chat_model
 
     async def get_thread(self, *, user_id: str, thread_id: str) -> ChatThread:
@@ -382,6 +385,11 @@ class ChatService:
             await self._memory_repo.list_memories(user.id) if self._memory_repo is not None else []
         )
         spaces_summary = await self._build_dashboard_summary(user_id=user.id)
+        extension_slices = (
+            await self._extension_service.list_world_state_slices(user_id=user.id)
+            if self._extension_service is not None
+            else []
+        )
         system_prompt = build_companion_system_prompt(
             companion=companion_profile,
             display_name=user.display_name,
@@ -390,6 +398,7 @@ class ChatService:
             now=now,
             surface=payload.surface,
             web_search_enabled=payload.web_search,
+            extension_summaries=[(s.extension_id, s.summary) for s in extension_slices],
         )
         history = [AgentHistoryItem(role=msg.role, content=msg.content) for msg in prior_messages]
         thinking_level = choose_thinking_level(
@@ -399,6 +408,9 @@ class ChatService:
             think_deeper=payload.think_deeper,
         )
         tool_schemas = get_core_tool_schemas(web_search_enabled=payload.web_search)
+        if self._extension_service is not None:
+            ext_tools = await self._extension_service.list_active_tools_for_user(user_id=user.id)
+            tool_schemas.extend(tool.schema for tool in ext_tools)
         request = AgentTurnRequest(
             user_id=user.id,
             thread_id=thread.id,
@@ -429,6 +441,7 @@ class ChatService:
                 action_service=self._action_service,
                 web_searcher=self._web_searcher,
                 web_search_enabled=payload.web_search,
+                extension_service=self._extension_service,
             )
         tool_executor: ToolExecutor = (
             companion_tools if companion_tools is not None else _NoopToolExecutor()
@@ -565,10 +578,14 @@ class ChatService:
         if self._agent_runner is None:
             return
         _, model = await self._resolve_companion_and_model(user_id=user_id, now=now)
+        tools = get_core_tool_schemas(web_search_enabled=True)
+        if self._extension_service is not None:
+            ext_tools = await self._extension_service.list_active_tools_for_user(user_id=user_id)
+            tools.extend(tool.schema for tool in ext_tools)
         await self._agent_runner.prewarm(
             user_id=user_id,
             model=model,
-            tools=get_core_tool_schemas(web_search_enabled=True),
+            tools=tools,
         )
 
     async def abort_turn(self, *, user_id: str) -> bool:

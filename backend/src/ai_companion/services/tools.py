@@ -11,6 +11,7 @@ from ai_companion.domain.errors import DomainError, NotFoundError, ValidationErr
 from ai_companion.domain.memory import MemoryRepository
 from ai_companion.domain.triggers import TriggerRepository
 from ai_companion.services.actions import CompanionActionService
+from ai_companion.services.extensions import ExtensionService
 
 _MOOD_ADAPTER: TypeAdapter[CompanionMood] = TypeAdapter(CompanionMood)
 
@@ -560,6 +561,7 @@ class CompanionToolExecutor:
         action_service: CompanionActionService,
         web_searcher: WebSearcher | None = None,
         web_search_enabled: bool = True,
+        extension_service: ExtensionService | None = None,
     ) -> None:
         self._user_id = user_id
         self._thread_id = thread_id
@@ -570,6 +572,7 @@ class CompanionToolExecutor:
         self._action_service = action_service
         self._web_searcher = web_searcher
         self._web_search_enabled = web_search_enabled
+        self._extension_service = extension_service
 
         self.created_actions: list[CompanionAction] = []
         self.tool_badges: list[str] = []
@@ -739,5 +742,21 @@ class CompanionToolExecutor:
                 else action.summary
             )
             return ToolExecutionResult(ok=True, summary=summary, data=result_data)
+
+        if self._extension_service is not None:
+            ext_outcome = await self._extension_service.execute_agent_tool(
+                user_id=self._user_id,
+                tool_name=tool_name,
+                arguments=arguments,
+                now=self._now,
+            )
+            if ext_outcome is not None:
+                ext_name, ext_result = ext_outcome
+                badge = f"Checked {ext_name}"
+                if badge not in self.tool_badges:
+                    self.tool_badges.append(badge)
+                if ext_result.ok:
+                    self.dashboard_mutated = True
+                return ext_result
 
         return ToolExecutionResult(ok=False, summary=f"Unknown tool '{tool_name}'.")
