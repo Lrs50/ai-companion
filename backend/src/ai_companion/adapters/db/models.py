@@ -198,8 +198,8 @@ class UserPreferencesRow(Base):
         primary_key=True,
     )
     active_companion_id: Mapped[str] = mapped_column(String(64), nullable=False, default="nebi")
-    quiet_hours_start: Mapped[str | None] = mapped_column(String(5), nullable=True, default="23:00")
-    quiet_hours_end: Mapped[str | None] = mapped_column(String(5), nullable=True, default="07:00")
+    quiet_hours_start: Mapped[str | None] = mapped_column(String(5), nullable=True)
+    quiet_hours_end: Mapped[str | None] = mapped_column(String(5), nullable=True)
     chat_model: Mapped[str | None] = mapped_column(String(120), nullable=True)
     heartbeat_model: Mapped[str | None] = mapped_column(String(120), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
@@ -221,3 +221,81 @@ class CompanionEventRow(Base):
     payload_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
     outcome: Mapped[str | None] = mapped_column(String(32), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class UserExtensionRow(Base):
+    __tablename__ = "user_extensions"
+    __table_args__ = (
+        UniqueConstraint("user_id", "extension_id", name="uq_user_extensions_user_ext"),
+        Index("ix_user_extensions_enabled", "enabled", "extension_id"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    extension_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    enabled: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    config_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    secrets_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    oauth_encrypted: Mapped[str | None] = mapped_column(Text, nullable=True)
+    oauth_expires_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    sync_status: Mapped[str] = mapped_column(String(16), nullable=False, default="idle")
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    last_synced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class ExtensionRecordRow(Base):
+    __tablename__ = "extension_records"
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id",
+            "extension_id",
+            "external_id",
+            name="uq_extension_records_user_ext_external",
+        ),
+        Index(
+            "ix_extension_records_lookup",
+            "user_id",
+            "extension_id",
+            "record_type",
+            "occurred_at",
+        ),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    extension_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    record_type: Mapped[str] = mapped_column(String(64), nullable=False)
+    external_id: Mapped[str] = mapped_column(String(160), nullable=False)
+    occurred_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    payload_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    synced_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+
+
+class WorldStateSliceRow(Base):
+    __tablename__ = "world_state_slices"
+    __table_args__ = (
+        UniqueConstraint("user_id", "extension_id", name="uq_world_state_slices_user_ext"),
+    )
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    user_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        index=True,
+        nullable=False,
+    )
+    extension_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    summary_json: Mapped[str] = mapped_column(Text, nullable=False, default="{}")
+    content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)

@@ -29,9 +29,26 @@ class Settings(BaseSettings):
     pi_turn_timeout_seconds: int = 90
     heartbeat_interval_seconds: int = 60
     companion_root_dir: str = Field(default_factory=lambda: (REPO_ROOT / "companion").as_posix())
+    extensions_root_dir: str = Field(default_factory=lambda: (REPO_ROOT / "extensions").as_posix())
     pi_sessions_dir: str = Field(
         default_factory=lambda: (REPO_ROOT / "target" / "pi_sessions").as_posix()
     )
+    encryption_key: str = ""
+    encryption_key_file: str = Field(
+        default_factory=lambda: (REPO_ROOT / "target" / ".encryption_key").as_posix()
+    )
+    oauth_redirect_base_url: str = "http://localhost:5173"
+    oauth_google_client_id: str = ""
+    oauth_google_client_secret: str = ""
+    oauth_github_client_id: str = ""
+    oauth_github_client_secret: str = ""
+
+    def get_oauth_client_credentials(self, provider: str) -> tuple[str, str] | None:
+        if provider == "google" and self.oauth_google_client_id and self.oauth_google_client_secret:
+            return (self.oauth_google_client_id, self.oauth_google_client_secret)
+        if provider == "github" and self.oauth_github_client_id and self.oauth_github_client_secret:
+            return (self.oauth_github_client_id, self.oauth_github_client_secret)
+        return None
 
     @property
     def resolved_gemini_api_key(self) -> str:
