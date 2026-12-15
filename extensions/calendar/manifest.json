@@ -1,0 +1,59 @@
+{
+  "id": "calendar",
+  "name": "Calendar",
+  "description": "Upcoming schedule, monthly view, and Google Calendar sync.",
+  "pixel_icon": "assets/icon.png",
+  "sync_interval_minutes": 15,
+  "auth": {
+    "type": "oauth2",
+    "provider": "google",
+    "scopes": ["https://www.googleapis.com/auth/calendar.events"],
+    "optional": true
+  },
+  "config_fields": [
+    {
+      "key": "default_calendar_id",
+      "label": "Calendar ID",
+      "type": "text",
+      "default": "primary",
+      "required": false
+    }
+  ],
+  "data_capabilities": ["event"],
+  "widgets": [
+    {
+      "id": "calendar.upcoming",
+      "name": "Up Next",
+      "description": "Your upcoming events at a glance.",
+      "renderer": "list",
+      "default_w": 4,
+      "default_h": 3,
+      "min_w": 3,
+      "min_h": 2,
+      "config_schema": {
+        "days_ahead": {
+          "type": "select",
+          "label": "Window",
+          "options": ["1", "3", "7", "14"],
+          "default": "7"
+        }
+      }
+    },
+    {
+      "id": "calendar.month",
+      "name": "Month View",
+      "description": "Monthly grid with quick event creation.",
+      "renderer": "custom",
+      "default_w": 5,
+      "default_h": 5,
+      "min_w": 4,
+      "min_h": 4
+    }
+  ],
+  "companion_states": [
+    {
+      "id": "calendar:meeting_soon",
+      "fallback": "alert"
+    }
+  ]
+}
