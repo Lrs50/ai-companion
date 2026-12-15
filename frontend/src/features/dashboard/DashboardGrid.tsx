@@ -8,13 +8,17 @@ import type {
   CardLayoutItem,
   CardTrigger,
   DashboardCard,
+  ExtensionCatalogItem,
   UserMemory,
 } from "../../api";
 import { PixelIcon } from "../../sdk";
 import { CoreCard } from "./CoreCardContent";
+import { ExtensionCard } from "./ExtensionCardContent";
 
 interface DashboardGridProps {
   cards: DashboardCard[];
+  extensions: ExtensionCatalogItem[];
+  extensionRefreshVersion: number;
   spaceName: string;
   customizeMode: boolean;
   memories: UserMemory[];
@@ -29,6 +33,8 @@ interface DashboardGridProps {
 
 export function DashboardGrid({
   cards,
+  extensions,
+  extensionRefreshVersion,
   spaceName,
   customizeMode,
   memories,
@@ -135,16 +141,29 @@ export function DashboardGrid({
       >
         {cards.map((card) => (
           <div key={card.id} data-card-id={card.id}>
-            <CoreCard
-              card={card}
-              customizeMode={customizeMode}
-              onUpdateConfig={onUpdateCardConfig}
-              onDeleteCard={onDeleteCard}
-              memories={memories}
-              onSaveMemory={onSaveMemory}
-              triggers={triggersByCardId[card.id] ?? []}
-              onTriggersChanged={onTriggersChanged}
-            />
+            {card.extension_id ? (
+              <ExtensionCard
+                card={card}
+                extension={
+                  extensions.find((ext) => ext.manifest.id === card.extension_id) ?? null
+                }
+                customizeMode={customizeMode}
+                refreshVersion={extensionRefreshVersion}
+                onUpdateConfig={onUpdateCardConfig}
+                onDeleteCard={onDeleteCard}
+              />
+            ) : (
+              <CoreCard
+                card={card}
+                customizeMode={customizeMode}
+                onUpdateConfig={onUpdateCardConfig}
+                onDeleteCard={onDeleteCard}
+                memories={memories}
+                onSaveMemory={onSaveMemory}
+                triggers={triggersByCardId[card.id] ?? []}
+                onTriggersChanged={onTriggersChanged}
+              />
+            )}
           </div>
         ))}
       </GridLayout>

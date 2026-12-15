@@ -20,9 +20,13 @@
     "baseUrl": ".",
     "paths": {
       "@design/*": ["./src/design/*"],
+      "@sdk": ["./src/sdk/index.ts"],
       "@sdk/*": ["./src/sdk/*"],
-      "@extensions/*": ["../extensions/*"]
+      "@extensions/*": ["../extensions/*"],
+      "react": ["./node_modules/@types/react/index.d.ts"],
+      "react/*": ["./node_modules/@types/react/*"],
+      "lucide-react": ["./node_modules/lucide-react/dist/lucide-react.d.ts"]
     }
   },
-  "include": ["src"]
+  "include": ["src", "../extensions/*/frontend/**/*.ts", "../extensions/*/frontend/**/*.tsx"]
 }

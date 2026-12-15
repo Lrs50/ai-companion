@@ -1,7 +1,8 @@
 import { useEffect } from "react";
 import { Plus, X } from "lucide-react";
-import type { CoreWidgetId } from "../../api/client";
+import type { CoreWidgetId, ExtensionCatalogItem } from "../../api";
 import { PixelIcon } from "../../sdk";
+import { ExtensionCatalogSection } from "./ExtensionCatalogSection";
 
 interface CardCatalogItem {
   widgetId: CoreWidgetId;
@@ -42,13 +43,26 @@ const CORE_CARDS: ReadonlyArray<CardCatalogItem> = [
 interface CardCatalogDrawerProps {
   open: boolean;
   activeSpaceName: string;
+  extensions: ExtensionCatalogItem[];
+  oauthNotice?: string | null;
+  onDismissOAuthNotice?: () => void;
+  onExtensionsChanged: () => Promise<void>;
   onClose: () => void;
-  onAddCard: (item: { widgetId: CoreWidgetId; w: number; h: number }) => Promise<void>;
+  onAddCard: (item: {
+    widgetId: string;
+    extensionId?: string | null;
+    w: number;
+    h: number;
+  }) => Promise<void>;
 }
 
 export function CardCatalogDrawer({
   open,
   activeSpaceName,
+  extensions,
+  oauthNotice,
+  onDismissOAuthNotice,
+  onExtensionsChanged,
   onClose,
   onAddCard,
 }: CardCatalogDrawerProps) {
@@ -104,6 +118,22 @@ export function CardCatalogDrawer({
         </div>
 
         <div className="flex-1 overflow-y-auto p-4 space-y-5">
+          {oauthNotice && (
+            <div className="rounded-[6px] bg-elevated border border-border-focus px-3 py-2 flex items-center justify-between gap-2 text-[12px] text-ink-primary">
+              <span>{oauthNotice}</span>
+              {onDismissOAuthNotice && (
+                <button
+                  type="button"
+                  onClick={onDismissOAuthNotice}
+                  className="text-ink-muted hover:text-ink-primary cursor-pointer"
+                  aria-label="Dismiss notice"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          )}
+
           <div className="space-y-2.5">
             <h3 className="text-[11px] font-medium tracking-[0.02em] uppercase text-ink-muted">
               Built-in Cards
@@ -143,20 +173,11 @@ export function CardCatalogDrawer({
             ))}
           </div>
 
-          <div className="space-y-2">
-            <h3 className="text-[11px] font-medium tracking-[0.02em] uppercase text-ink-muted">
-              Extensions
-            </h3>
-            <div className="rounded-[6px] bg-inset border border-border-subtle p-3 flex items-start gap-3">
-              <PixelIcon src="/assets/icons/extensions.png" size={32} />
-              <div className="space-y-1">
-                <p className="text-[13px] font-medium text-ink-primary">No extensions yet</p>
-                <p className="text-[12px] text-ink-muted">
-                  Integrations like Hevy and Calendar will show up here.
-                </p>
-              </div>
-            </div>
-          </div>
+          <ExtensionCatalogSection
+            extensions={extensions}
+            onExtensionsChanged={onExtensionsChanged}
+            onAddWidget={onAddCard}
+          />
         </div>
       </aside>
     </div>

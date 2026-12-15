@@ -13,6 +13,7 @@ export interface CardConfig {
   content?: string | null;
   items?: ChecklistItem[] | null;
   category?: string | null;
+  widget_config?: Record<string, string | number | boolean | null> | null;
 }
 
 export interface DashboardSpace {
@@ -28,7 +29,7 @@ export interface DashboardCard {
   user_id: string;
   space_id: string;
   extension_id: string | null;
-  widget_id: CoreWidgetId;
+  widget_id: string;
   x: number;
   y: number;
   w: number;
@@ -84,7 +85,8 @@ export async function fetchCards(spaceId: string): Promise<DashboardCard[]> {
 export async function createCard(
   spaceId: string,
   input: {
-    widget_id: CoreWidgetId;
+    widget_id: string;
+    extension_id?: string | null;
     x: number;
     y: number;
     w: number;

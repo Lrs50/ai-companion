@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@source "../../../extensions";
 
 :root {
   --color-bg-canvas: #191514;

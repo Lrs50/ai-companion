@@ -4,7 +4,6 @@ import {
   type CardLayoutItem,
   type CardTrigger,
   type CompanionNudgePayload,
-  type CoreWidgetId,
   createCard,
   createSpace,
   type DashboardCard,
@@ -12,9 +11,11 @@ import {
   deleteCard,
   deleteSpace,
   type EventOutcome,
+  type ExtensionCatalogItem,
   fetchAllTriggers,
   fetchCards,
   fetchCompanionManifest,
+  fetchExtensions,
   fetchMe,
   fetchMemories,
   fetchPreferences,
@@ -104,6 +105,9 @@ export function App() {
   const [cards, setCards] = useState<DashboardCard[]>([]);
   const [memories, setMemories] = useState<UserMemory[]>([]);
   const [triggers, setTriggers] = useState<CardTrigger[]>([]);
+  const [extensions, setExtensions] = useState<ExtensionCatalogItem[]>([]);
+  const [extensionRefreshVersion, setExtensionRefreshVersion] = useState(0);
+  const [oauthNotice, setOAuthNotice] = useState<string | null>(null);
   const [activeNudges, setActiveNudges] = useState<CompanionNudgePayload[]>([]);
   const [busyNudgeId, setBusyNudgeId] = useState<string | null>(null);
   const [browserNotificationsEnabled, setBrowserNotificationsEnabled] = useState<boolean>(
@@ -182,14 +186,17 @@ export function App() {
   }, []);
 
   const loadWorkspaceData = useCallback(async () => {
-    const [loadedSpaces, loadedMemories, loadedTriggers] = await Promise.all([
+    const [loadedSpaces, loadedMemories, loadedTriggers, loadedExtensions] = await Promise.all([
       fetchSpaces(),
       fetchMemories(),
       fetchAllTriggers(),
+      fetchExtensions(),
     ]);
     setSpaces(loadedSpaces);
     setMemories(loadedMemories);
     setTriggers(loadedTriggers);
+    setExtensions(loadedExtensions);
+    setExtensionRefreshVersion((prev) => prev + 1);
 
     const currentSpaceId = activeSpaceIdRef.current;
     const resolvedSpaceId =
@@ -210,6 +217,34 @@ export function App() {
     const loadedTriggers = await fetchAllTriggers();
     setTriggers(loadedTriggers);
   }, []);
+
+  const refreshExtensions = useCallback(async () => {
+    const loadedExtensions = await fetchExtensions();
+    setExtensions(loadedExtensions);
+    setExtensionRefreshVersion((prev) => prev + 1);
+  }, []);
+
+  useEffect(() => {
+    if (!user || typeof window === "undefined") {
+      return;
+    }
+    const params = new URLSearchParams(window.location.search);
+    const oauthState = params.get("oauth");
+    if (!oauthState) {
+      return;
+    }
+    const extId = params.get("extension");
+    const reason = params.get("reason");
+    if (oauthState === "connected") {
+      setOAuthNotice(extId ? `Connected ${extId} account.` : "Account connected.");
+    } else {
+      setOAuthNotice(reason ? `Connection failed: ${reason}` : "Account connection failed.");
+    }
+    setCatalogOpen(true);
+    void refreshExtensions();
+    const cleanUrl = `${window.location.pathname}${window.location.hash}`;
+    window.history.replaceState(null, "", cleanUrl);
+  }, [refreshExtensions, user]);
 
   const browserNotificationsRef = useRef(browserNotificationsEnabled);
   browserNotificationsRef.current = browserNotificationsEnabled;
@@ -494,13 +529,19 @@ export function App() {
     });
   }
 
-  async function handleAddCard(item: { widgetId: CoreWidgetId; w: number; h: number }) {
+  async function handleAddCard(item: {
+    widgetId: string;
+    extensionId?: string | null;
+    w: number;
+    h: number;
+  }) {
     if (!activeSpace) {
       return;
     }
     const pos = findNextCardPosition(cards, item.w, item.h);
     const created = await createCard(activeSpace.id, {
       widget_id: item.widgetId,
+      extension_id: item.extensionId ?? null,
       x: pos.x,
       y: pos.y,
       w: item.w,
@@ -595,6 +636,8 @@ export function App() {
             <main className="flex-1 flex flex-col min-w-0 min-h-0 overflow-y-auto">
               <DashboardGrid
                 cards={cards}
+                extensions={extensions}
+                extensionRefreshVersion={extensionRefreshVersion}
                 spaceName={activeSpace?.name ?? "Home"}
                 customizeMode={customizeMode}
                 memories={memories}
@@ -664,6 +707,10 @@ export function App() {
           <CardCatalogDrawer
             open={catalogOpen}
             activeSpaceName={activeSpace?.name ?? "Home"}
+            extensions={extensions}
+            oauthNotice={oauthNotice}
+            onDismissOAuthNotice={() => setOAuthNotice(null)}
+            onExtensionsChanged={refreshExtensions}
             onClose={() => setCatalogOpen(false)}
             onAddCard={handleAddCard}
           />
