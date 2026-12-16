@@ -1,0 +1,37 @@
+{
+  "id": "youtube",
+  "name": "YouTube",
+  "description": "Liked videos, study playlists, and video search.",
+  "pixel_icon": "assets/icon.png",
+  "sync_interval_minutes": 30,
+  "auth": {
+    "type": "oauth2",
+    "provider": "google",
+    "scopes": ["https://www.googleapis.com/auth/youtube.readonly"],
+    "optional": false
+  },
+  "config_fields": [
+    {
+      "key": "playlist_id",
+      "label": "Playlist ID",
+      "type": "text",
+      "description": "Leave as LL for Liked Videos, or paste any YouTube playlist ID.",
+      "default": "LL",
+      "required": false
+    }
+  ],
+  "data_capabilities": ["video", "playlist"],
+  "widgets": [
+    {
+      "id": "youtube.feed",
+      "name": "Video Queue",
+      "description": "Latest videos from your playlist with 1-click open.",
+      "renderer": "list",
+      "default_w": 4,
+      "default_h": 3,
+      "min_w": 3,
+      "min_h": 2
+    }
+  ],
+  "companion_states": []
+}
