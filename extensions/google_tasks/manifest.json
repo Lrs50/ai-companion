@@ -1,0 +1,43 @@
+{
+  "id": "google_tasks",
+  "name": "Google Tasks",
+  "description": "Two-way synced checklists and due-today overview.",
+  "pixel_icon": "assets/icon.png",
+  "sync_interval_minutes": 10,
+  "auth": {
+    "type": "oauth2",
+    "provider": "google",
+    "scopes": ["https://www.googleapis.com/auth/tasks"],
+    "optional": true
+  },
+  "config_fields": [],
+  "data_capabilities": ["task_list", "task"],
+  "widgets": [
+    {
+      "id": "google_tasks.list",
+      "name": "Tasks",
+      "description": "Interactive synced checklist with quick add.",
+      "renderer": "custom",
+      "default_w": 4,
+      "default_h": 4,
+      "min_w": 3,
+      "min_h": 3
+    },
+    {
+      "id": "google_tasks.today",
+      "name": "Open Tasks",
+      "description": "Open and due-today task counter.",
+      "renderer": "kpi",
+      "default_w": 3,
+      "default_h": 2,
+      "min_w": 2,
+      "min_h": 2
+    }
+  ],
+  "companion_states": [
+    {
+      "id": "google_tasks:due_today",
+      "fallback": "alert"
+    }
+  ]
+}
