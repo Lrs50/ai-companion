@@ -1,0 +1,62 @@
+{
+  "id": "gmail",
+  "name": "Gmail",
+  "description": "Priority inbox digest, unread count, and safe email drafts.",
+  "pixel_icon": "assets/icon.png",
+  "sync_interval_minutes": 10,
+  "auth": {
+    "type": "oauth2",
+    "provider": "google",
+    "scopes": [
+      "https://www.googleapis.com/auth/gmail.readonly",
+      "https://www.googleapis.com/auth/gmail.compose"
+    ],
+    "optional": false
+  },
+  "config_fields": [
+    {
+      "key": "inbox_query",
+      "label": "Sync Query",
+      "type": "text",
+      "default": "in:inbox",
+      "required": false
+    }
+  ],
+  "data_capabilities": ["email"],
+  "widgets": [
+    {
+      "id": "gmail.inbox",
+      "name": "Inbox",
+      "description": "Recent emails with quick jump to Gmail.",
+      "renderer": "list",
+      "default_w": 5,
+      "default_h": 3,
+      "min_w": 3,
+      "min_h": 2,
+      "config_schema": {
+        "filter": {
+          "type": "select",
+          "label": "Filter",
+          "options": ["Unread", "Primary", "Starred"],
+          "default": "Unread"
+        }
+      }
+    },
+    {
+      "id": "gmail.unread",
+      "name": "Unread Mail",
+      "description": "Unread inbox count at a glance.",
+      "renderer": "kpi",
+      "default_w": 3,
+      "default_h": 2,
+      "min_w": 2,
+      "min_h": 2
+    }
+  ],
+  "companion_states": [
+    {
+      "id": "gmail:unread",
+      "fallback": "alert"
+    }
+  ]
+}
