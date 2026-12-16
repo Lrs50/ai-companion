@@ -1,0 +1,36 @@
+{
+  "id": "gdrive",
+  "name": "Google Drive",
+  "description": "Recent Docs, Sheets, and Slides with read-only doc search.",
+  "pixel_icon": "assets/icon.png",
+  "sync_interval_minutes": 15,
+  "auth": {
+    "type": "oauth2",
+    "provider": "google",
+    "scopes": ["https://www.googleapis.com/auth/drive.readonly"],
+    "optional": false
+  },
+  "config_fields": [],
+  "data_capabilities": ["file"],
+  "widgets": [
+    {
+      "id": "gdrive.recent",
+      "name": "Recent Files",
+      "description": "Recently edited Drive files with 1-click open.",
+      "renderer": "list",
+      "default_w": 4,
+      "default_h": 3,
+      "min_w": 3,
+      "min_h": 2,
+      "config_schema": {
+        "filter": {
+          "type": "select",
+          "label": "Type",
+          "options": ["All", "Docs", "Sheets", "PDFs"],
+          "default": "All"
+        }
+      }
+    }
+  ],
+  "companion_states": []
+}
