@@ -61,6 +61,7 @@ class ListItem(BaseModel):
     badge: str | None = None
     badge_tone: BadgeTone = "neutral"
     meta: str | None = None
+    href: str | None = None
 
 
 class ListWidget(BaseModel):
@@ -104,6 +105,26 @@ class HttpResponse:
 
     def json(self) -> object:
         return self.json_data
+
+
+def format_http_error(prefix: str, response: HttpResponse) -> str:
+    detail = ""
+    body = response.json()
+    if isinstance(body, dict):
+        err = body.get("error")
+        if isinstance(err, dict) and isinstance(err.get("message"), str):
+            detail = err["message"].strip()
+        elif isinstance(err, str):
+            detail = err.strip()
+        elif isinstance(body.get("error_description"), str):
+            detail = str(body["error_description"]).strip()
+        elif isinstance(body.get("message"), str):
+            detail = str(body["message"]).strip()
+    if not detail and response.text.strip():
+        detail = " ".join(response.text.strip().split())
+    if not detail:
+        return f"{prefix} (HTTP {response.status_code})."
+    return f"{prefix} (HTTP {response.status_code}): {detail}"
 
 
 class ExtensionHttpClient(Protocol):

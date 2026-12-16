@@ -72,6 +72,17 @@ async def oauth_callback(
     return RedirectResponse(url=f"{base}/?{qs}", status_code=status.HTTP_302_FOUND)
 
 
+@router.post("/sync", response_model=list[ExtensionSyncResult])
+async def sync_all_extensions(
+    user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[ExtensionService, Depends(get_extension_service)],
+) -> list[ExtensionSyncResult]:
+    return await service.sync_all_extensions(
+        user_id=user.id,
+        now=datetime.now(UTC),
+    )
+
+
 @router.get("/{extension_id}", response_model=ExtensionCatalogItem)
 async def get_extension(
     extension_id: str,

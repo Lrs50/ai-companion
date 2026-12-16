@@ -27,6 +27,7 @@ import {
   saveSpaceLayout,
   type SendChatOptions,
   submitEventFeedback,
+  syncAllExtensions,
   updateCard,
   updatePreferences,
   type UpdatePreferencesInput,
@@ -107,6 +108,7 @@ export function App() {
   const [triggers, setTriggers] = useState<CardTrigger[]>([]);
   const [extensions, setExtensions] = useState<ExtensionCatalogItem[]>([]);
   const [extensionRefreshVersion, setExtensionRefreshVersion] = useState(0);
+  const [syncingAllExtensions, setSyncingAllExtensions] = useState(false);
   const [oauthNotice, setOAuthNotice] = useState<string | null>(null);
   const [activeNudges, setActiveNudges] = useState<CompanionNudgePayload[]>([]);
   const [busyNudgeId, setBusyNudgeId] = useState<string | null>(null);
@@ -223,6 +225,19 @@ export function App() {
     setExtensions(loadedExtensions);
     setExtensionRefreshVersion((prev) => prev + 1);
   }, []);
+
+  const handleSyncAllExtensions = useCallback(async () => {
+    if (syncingAllExtensions) {
+      return;
+    }
+    setSyncingAllExtensions(true);
+    try {
+      await syncAllExtensions();
+      await refreshExtensions();
+    } finally {
+      setSyncingAllExtensions(false);
+    }
+  }, [refreshExtensions, syncingAllExtensions]);
 
   useEffect(() => {
     if (!user || typeof window === "undefined") {
@@ -618,6 +633,9 @@ export function App() {
         isPreviewTime={previewMinutes !== null}
         customizeMode={customizeMode}
         onToggleCustomize={() => setCustomizeMode((prev) => !prev)}
+        hasSyncableExtensions={extensions.some((ext) => ext.state.enabled)}
+        syncingExtensions={syncingAllExtensions}
+        onSyncAllExtensions={() => void handleSyncAllExtensions()}
         onOpenCatalog={() => setCatalogOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
         onLogout={() => void handleLogout()}
@@ -638,6 +656,7 @@ export function App() {
                 cards={cards}
                 extensions={extensions}
                 extensionRefreshVersion={extensionRefreshVersion}
+                onExtensionSynced={refreshExtensions}
                 spaceName={activeSpace?.name ?? "Home"}
                 customizeMode={customizeMode}
                 memories={memories}
@@ -710,6 +729,8 @@ export function App() {
             extensions={extensions}
             oauthNotice={oauthNotice}
             onDismissOAuthNotice={() => setOAuthNotice(null)}
+            syncingAllExtensions={syncingAllExtensions}
+            onSyncAllExtensions={handleSyncAllExtensions}
             onExtensionsChanged={refreshExtensions}
             onClose={() => setCatalogOpen(false)}
             onAddCard={handleAddCard}

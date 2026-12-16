@@ -1,5 +1,15 @@
 import { type FormEvent, useState } from "react";
-import { Check, LogOut, Pencil, Plus, Settings, SlidersHorizontal, Trash2, X } from "lucide-react";
+import {
+  Check,
+  LogOut,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Settings,
+  SlidersHorizontal,
+  Trash2,
+  X,
+} from "lucide-react";
 import type { DashboardSpace, User } from "../../api/client";
 import { PixelIcon } from "../../sdk";
 import { formatMinutesHHMM } from "../skyline/celestial";
@@ -19,6 +29,9 @@ interface TopBarProps {
   isPreviewTime: boolean;
   customizeMode: boolean;
   onToggleCustomize: () => void;
+  hasSyncableExtensions?: boolean;
+  syncingExtensions?: boolean;
+  onSyncAllExtensions?: () => void;
   onOpenCatalog: () => void;
   onOpenSettings: () => void;
   onLogout: () => void;
@@ -39,6 +52,9 @@ export function TopBar({
   isPreviewTime,
   customizeMode,
   onToggleCustomize,
+  hasSyncableExtensions = false,
+  syncingExtensions = false,
+  onSyncAllExtensions,
   onOpenCatalog,
   onOpenSettings,
   onLogout,
@@ -290,6 +306,20 @@ export function TopBar({
 
         {isDashboard && (
           <>
+            {hasSyncableExtensions && onSyncAllExtensions && (
+              <button
+                type="button"
+                onClick={onSyncAllExtensions}
+                disabled={syncingExtensions}
+                aria-label="Sync all extensions"
+                title="Sync all enabled extensions"
+                className="h-7 px-2.5 rounded-[4px] bg-surface border border-border-strong text-ink-primary hover:bg-hover active:scale-[0.98] text-[12px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${syncingExtensions ? "animate-spin" : ""}`} />
+                <span>{syncingExtensions ? "Syncing..." : "Sync all"}</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={onOpenCatalog}

@@ -19,6 +19,7 @@ interface DashboardGridProps {
   cards: DashboardCard[];
   extensions: ExtensionCatalogItem[];
   extensionRefreshVersion: number;
+  onExtensionSynced: () => Promise<void>;
   spaceName: string;
   customizeMode: boolean;
   memories: UserMemory[];
@@ -35,6 +36,7 @@ export function DashboardGrid({
   cards,
   extensions,
   extensionRefreshVersion,
+  onExtensionSynced,
   spaceName,
   customizeMode,
   memories,
@@ -149,6 +151,7 @@ export function DashboardGrid({
                 }
                 customizeMode={customizeMode}
                 refreshVersion={extensionRefreshVersion}
+                onExtensionSynced={onExtensionSynced}
                 onUpdateConfig={onUpdateCardConfig}
                 onDeleteCard={onDeleteCard}
               />

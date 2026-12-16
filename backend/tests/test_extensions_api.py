@@ -257,3 +257,175 @@ async def test_extensions_api_end_to_end_and_nebi_integration(tmp_path: Path) ->
         assert "Sample has 2 tracked item(s)." in runner.last_request.system_prompt
         tool_names = [t.name for t in runner.last_request.tools]
         assert "ext_sample_count_items" in tool_names
+
+
+@pytest.mark.asyncio
+async def test_extension_sync_logs_full_error_but_returns_simple_user_message(
+    tmp_path: Path,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    ext_root = tmp_path / "extensions"
+    ext_dir = ext_root / "broken"
+    (ext_dir / "assets").mkdir(parents=True)
+    (ext_dir / "assets" / "icon.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (ext_dir / "manifest.json").write_text(
+        json.dumps(
+            {
+                "id": "broken",
+                "name": "Broken",
+                "description": "Extension that raises a verbose upstream error.",
+                "pixel_icon": "assets/icon.png",
+                "widgets": [
+                    {
+                        "id": "broken.feed",
+                        "name": "Broken Feed",
+                        "renderer": "list",
+                    }
+                ],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (ext_dir / "extension.py").write_text(
+        "\n".join(
+            [
+                "from datetime import datetime",
+                "from ai_companion.domain.sdk import ExtensionContext, ListWidget, sync, widget",
+                "@sync",
+                "async def sync_broken(ctx: ExtensionContext, now: datetime) -> None:",
+                "    _ = (ctx, now)",
+                "    raise RuntimeError(",
+                "        'Upstream API failed (HTTP 403): project 999999 disabled at https://internal.example/enable'",
+                "    )",
+                "@widget('broken.feed')",
+                "async def feed_widget(",
+                "    ctx: ExtensionContext, config: dict[str, object], now: datetime",
+                ") -> ListWidget:",
+                "    _ = (ctx, config, now)",
+                "    return ListWidget(items=[])",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    db_file = (tmp_path / "ext_err.db").as_posix()
+    settings = Settings(
+        database_url=f"sqlite+aiosqlite:///{db_file}",
+        extensions_root_dir=ext_root.as_posix(),
+        encryption_key_file=(tmp_path / ".key").as_posix(),
+        gemini_key="",
+        gemini_api_key="",
+    )
+    app = create_app(settings, agent_runner=_CapturingAgentRunner(), enable_scheduler=False)
+
+    async with (
+        app.router.lifespan_context(app),
+        AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client,
+    ):
+        reg = await client.post(
+            "/api/auth/register",
+            json={
+                "email": "err@example.com",
+                "display_name": "Err User",
+                "password": "password1234",
+            },
+        )
+        assert reg.status_code == 201
+
+        with caplog.at_level("ERROR"):
+            sync_res = await client.post("/api/extensions/broken/sync")
+        assert sync_res.status_code == 200
+        sync_body = sync_res.json()
+        assert sync_body["sync_status"] == "error"
+        assert sync_body["last_error"] == "Could not sync right now. Try again in a moment."
+        assert "999999" not in sync_res.text
+        assert "https://internal.example" not in sync_res.text
+
+        # Full upstream error is logged in the backend terminal
+        assert "project 999999 disabled at https://internal.example/enable" in caplog.text
+
+        # Catalog and widget endpoints also return only the simple user message
+        cat_res = await client.get("/api/extensions")
+        assert cat_res.status_code == 200
+        assert cat_res.json()[0]["state"]["last_error"] == (
+            "Could not sync right now. Try again in a moment."
+        )
+        assert "999999" not in cat_res.text
+
+        widget_res = await client.post("/api/extensions/broken/widgets/broken.feed/data", json={})
+        assert widget_res.status_code == 200
+        widget_body = widget_res.json()
+        assert widget_body["status"] == "error"
+        assert widget_body["error_message"] == "Could not sync right now. Try again in a moment."
+        assert "999999" not in widget_res.text
+
+
+@pytest.mark.asyncio
+async def test_sync_all_extensions_endpoint(tmp_path: Path) -> None:
+    ext_root = tmp_path / "extensions"
+    for ext_id in ("alpha", "beta"):
+        ext_dir = ext_root / ext_id
+        (ext_dir / "assets").mkdir(parents=True)
+        (ext_dir / "assets" / "icon.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+        (ext_dir / "manifest.json").write_text(
+            json.dumps(
+                {
+                    "id": ext_id,
+                    "name": ext_id.title(),
+                    "description": f"{ext_id} test extension",
+                    "pixel_icon": "assets/icon.png",
+                    "widgets": [],
+                }
+            ),
+            encoding="utf-8",
+        )
+        (ext_dir / "extension.py").write_text(
+            "\n".join(
+                [
+                    "from datetime import datetime",
+                    "from ai_companion.domain.sdk import ExtensionContext, sync",
+                    "@sync",
+                    f"async def sync_{ext_id}(ctx: ExtensionContext, now: datetime) -> None:",
+                    "    _ = (ctx, now)",
+                    "    return None",
+                ]
+            ),
+            encoding="utf-8",
+        )
+
+    db_file = (tmp_path / "ext_sync_all.db").as_posix()
+    settings = Settings(
+        database_url=f"sqlite+aiosqlite:///{db_file}",
+        extensions_root_dir=ext_root.as_posix(),
+        encryption_key_file=(tmp_path / ".key").as_posix(),
+        gemini_key="",
+        gemini_api_key="",
+    )
+    app = create_app(settings, agent_runner=_CapturingAgentRunner(), enable_scheduler=False)
+
+    async with (
+        app.router.lifespan_context(app),
+        AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client,
+    ):
+        reg = await client.post(
+            "/api/auth/register",
+            json={
+                "email": "syncall@example.com",
+                "display_name": "Sync All User",
+                "password": "password1234",
+            },
+        )
+        assert reg.status_code == 201
+
+        enable_alpha = await client.put("/api/extensions/alpha/config", json={"enabled": True})
+        assert enable_alpha.status_code == 200
+        disable_beta = await client.put("/api/extensions/beta/config", json={"enabled": False})
+        assert disable_beta.status_code == 200
+
+        sync_all_res = await client.post("/api/extensions/sync")
+        assert sync_all_res.status_code == 200
+        results = sync_all_res.json()
+        assert len(results) == 1
+        assert results[0]["extension_id"] == "alpha"
+        assert results[0]["sync_status"] == "ok"
+        assert results[0]["last_synced_at"] is not None

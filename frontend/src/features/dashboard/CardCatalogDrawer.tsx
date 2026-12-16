@@ -46,6 +46,8 @@ interface CardCatalogDrawerProps {
   extensions: ExtensionCatalogItem[];
   oauthNotice?: string | null;
   onDismissOAuthNotice?: () => void;
+  syncingAllExtensions?: boolean;
+  onSyncAllExtensions?: () => Promise<void>;
   onExtensionsChanged: () => Promise<void>;
   onClose: () => void;
   onAddCard: (item: {
@@ -62,6 +64,8 @@ export function CardCatalogDrawer({
   extensions,
   oauthNotice,
   onDismissOAuthNotice,
+  syncingAllExtensions = false,
+  onSyncAllExtensions,
   onExtensionsChanged,
   onClose,
   onAddCard,
@@ -175,6 +179,8 @@ export function CardCatalogDrawer({
 
           <ExtensionCatalogSection
             extensions={extensions}
+            syncingAll={syncingAllExtensions}
+            onSyncAll={onSyncAllExtensions}
             onExtensionsChanged={onExtensionsChanged}
             onAddWidget={onAddCard}
           />

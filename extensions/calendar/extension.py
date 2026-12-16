@@ -9,6 +9,7 @@ from ai_companion.domain.sdk import (
     RecordInput,
     WorldStateSlice,
     agent_tool,
+    format_http_error,
     summarize,
     sync,
     widget,
@@ -79,7 +80,7 @@ async def sync_calendar(ctx: ExtensionContext, now: datetime) -> None:
         },
     )
     if res.status_code >= 400:
-        raise RuntimeError(f"Google Calendar sync failed (HTTP {res.status_code}).")
+        raise RuntimeError(format_http_error("Google Calendar sync failed", res))
 
     body = res.json()
     if not isinstance(body, dict):

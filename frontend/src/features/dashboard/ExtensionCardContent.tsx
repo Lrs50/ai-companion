@@ -3,6 +3,7 @@ import { RefreshCw } from "lucide-react";
 import {
   fetchExtensionWidgetData,
   runExtensionWidgetAction,
+  syncExtension,
   type CardConfig,
   type DashboardCard,
   type ExtensionCatalogItem,
@@ -27,6 +28,7 @@ interface ExtensionCardProps {
   extension: ExtensionCatalogItem | null;
   customizeMode: boolean;
   refreshVersion: number;
+  onExtensionSynced?: () => Promise<void>;
   onUpdateConfig: (cardId: string, config: CardConfig) => Promise<void>;
   onDeleteCard: (cardId: string) => Promise<void>;
 }
@@ -47,10 +49,12 @@ export function ExtensionCard({
   extension,
   customizeMode,
   refreshVersion,
+  onExtensionSynced,
   onUpdateConfig,
   onDeleteCard,
 }: ExtensionCardProps) {
   const [loading, setLoading] = useState(true);
+  const [syncing, setSyncing] = useState(false);
   const [response, setResponse] = useState<WidgetDataResponse | null>(null);
   const [fetchError, setFetchError] = useState<string | null>(null);
 
@@ -86,6 +90,26 @@ export function ExtensionCard({
   useEffect(() => {
     void loadData();
   }, [loadData, refreshVersion]);
+
+  const handleSyncAndReload = useCallback(async () => {
+    if (!extensionId || syncing) {
+      return;
+    }
+    setSyncing(true);
+    setFetchError(null);
+    try {
+      await syncExtension(extensionId);
+      if (onExtensionSynced) {
+        await onExtensionSynced();
+      } else {
+        await loadData();
+      }
+    } catch (err) {
+      setFetchError(err instanceof Error ? err.message : "Could not sync right now.");
+    } finally {
+      setSyncing(false);
+    }
+  }, [extensionId, loadData, onExtensionSynced, syncing]);
 
   const handleCallAction = useCallback(
     async (actionName: string, payload: Record<string, unknown>) => {
@@ -167,7 +191,7 @@ export function ExtensionCard({
       metaText={formatSyncMeta(response?.last_synced_at ?? null)}
       errorMessage={fetchError ?? response?.error_message ?? undefined}
       emptyMessage={emptyMessage}
-      onRetry={() => void loadData()}
+      onRetry={() => void handleSyncAndReload()}
       customizeMode={customizeMode}
       onRemove={() => void onDeleteCard(card.id)}
       headerActions={
@@ -190,12 +214,13 @@ export function ExtensionCard({
           )}
           <button
             type="button"
-            onClick={() => void loadData()}
-            aria-label={`Refresh ${title}`}
-            title="Refresh"
-            className="w-6 h-6 rounded-[4px] flex items-center justify-center text-ink-muted hover:text-ink-primary hover:bg-hover active:scale-[0.98] transition-colors cursor-pointer"
+            onClick={() => void handleSyncAndReload()}
+            disabled={syncing}
+            aria-label={`Sync ${title}`}
+            title="Sync now"
+            className="w-6 h-6 rounded-[4px] flex items-center justify-center text-ink-muted hover:text-ink-primary hover:bg-hover active:scale-[0.98] transition-colors cursor-pointer disabled:opacity-60"
           >
-            <RefreshCw className={`w-3.5 h-3.5 ${loading ? "animate-spin" : ""}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${loading || syncing ? "animate-spin" : ""}`} />
           </button>
         </div>
       }

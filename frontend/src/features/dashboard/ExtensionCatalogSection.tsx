@@ -11,6 +11,8 @@ import { PixelIcon } from "../../sdk";
 
 interface ExtensionCatalogSectionProps {
   extensions: ExtensionCatalogItem[];
+  syncingAll?: boolean;
+  onSyncAll?: () => Promise<void>;
   onExtensionsChanged: () => Promise<void>;
   onAddWidget: (item: {
     widgetId: string;
@@ -169,6 +171,15 @@ function ExtensionCardEntry({
           <p className="text-[12px] text-ink-secondary leading-[1.35]">
             {item.manifest.description}
           </p>
+          {item.state.sync_status === "error" && item.state.last_error && (
+            <p
+              className="text-[11px] text-danger leading-[1.35] rounded-[4px] border border-danger/30 px-2 py-1 mt-1 break-words"
+              style={{ backgroundColor: "var(--color-status-danger-muted)" }}
+              role="alert"
+            >
+              {item.state.last_error}
+            </p>
+          )}
         </div>
       </div>
 
@@ -332,14 +343,31 @@ function ExtensionCardEntry({
 
 export function ExtensionCatalogSection({
   extensions,
+  syncingAll = false,
+  onSyncAll,
   onExtensionsChanged,
   onAddWidget,
 }: ExtensionCatalogSectionProps) {
+  const hasEnabled = extensions.some((ext) => ext.state.enabled);
+
   return (
     <div className="space-y-2.5">
-      <h3 className="text-[11px] font-medium tracking-[0.02em] uppercase text-ink-muted">
-        Extensions
-      </h3>
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-[11px] font-medium tracking-[0.02em] uppercase text-ink-muted">
+          Extensions
+        </h3>
+        {hasEnabled && onSyncAll && (
+          <button
+            type="button"
+            onClick={() => void onSyncAll()}
+            disabled={syncingAll}
+            className="h-6 px-2 rounded-[4px] bg-surface border border-border-strong text-ink-secondary hover:text-ink-primary hover:bg-hover active:scale-[0.98] text-[11px] font-medium inline-flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3 h-3 ${syncingAll ? "animate-spin" : ""}`} />
+            <span>{syncingAll ? "Syncing..." : "Sync all"}</span>
+          </button>
+        )}
+      </div>
 
       {extensions.length === 0 ? (
         <div className="rounded-[6px] border border-dashed border-border-default p-3 text-[12px] text-ink-muted">

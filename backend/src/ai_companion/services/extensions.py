@@ -1,5 +1,6 @@
 import logging
 from datetime import datetime, timedelta
+from typing import Literal
 
 from pydantic import BaseModel
 
@@ -26,6 +27,9 @@ from ai_companion.domain.sdk import BreakdownWidget, ChartWidget, KpiWidget, Lis
 
 logger = logging.getLogger(__name__)
 
+_SYNC_ERROR_MESSAGE = "Could not sync right now. Try again in a moment."
+_WIDGET_ERROR_MESSAGE = "Could not load this widget right now."
+
 
 def _to_public_state(
     extension_id: str,
@@ -50,7 +54,7 @@ def _to_public_state(
         oauth_connected=bool(row.oauth_encrypted),
         oauth_expires_at=row.oauth_expires_at,
         sync_status=row.sync_status,
-        last_error=row.last_error,
+        last_error=_SYNC_ERROR_MESSAGE if row.sync_status == "error" else None,
         last_synced_at=row.last_synced_at,
     )
 
@@ -337,16 +341,16 @@ class ExtensionService:
             )
         except Exception as exc:
             logger.exception(
-                "Extension sync failed for extension=%s user=%s",
+                "Extension sync failed for extension=%s user=%s: %s",
                 extension_id,
                 user_id,
+                exc,
             )
-            error_text = str(exc)[:400] or "Extension sync failed."
             saved = await self._repo.upsert_user_extension(
                 base_row.model_copy(
                     update={
                         "sync_status": "error",
-                        "last_error": error_text,
+                        "last_error": _SYNC_ERROR_MESSAGE,
                         "updated_at": now,
                     }
                 )
@@ -355,8 +359,30 @@ class ExtensionService:
                 extension_id=extension_id,
                 sync_status=saved.sync_status,
                 last_synced_at=saved.last_synced_at,
-                last_error=saved.last_error,
+                last_error=_SYNC_ERROR_MESSAGE,
             )
+
+    async def sync_all_extensions(
+        self,
+        *,
+        user_id: str,
+        now: datetime,
+    ) -> list[ExtensionSyncResult]:
+        rows = await self._repo.list_user_extensions(user_id=user_id)
+        results: list[ExtensionSyncResult] = []
+        for row in rows:
+            if not row.enabled:
+                continue
+            ext = self._registry.get(row.extension_id)
+            if ext is None or ext.sync_handler is None:
+                continue
+            result = await self.sync_extension(
+                user_id=user_id,
+                extension_id=row.extension_id,
+                now=now,
+            )
+            results.append(result)
+        return results
 
     async def sync_due_extensions(self, *, now: datetime) -> int:
         enabled_rows = await self._repo.list_enabled_user_extensions()
@@ -403,9 +429,12 @@ class ExtensionService:
         try:
             payload = await handler(ctx, widget_config, now)
             serialized = _serialize_widget_payload(payload)
+            has_sync_error = row is not None and row.sync_status == "error"
             if _is_payload_empty(payload):
-                status_val = "empty"
-            elif row is not None and row.sync_status == "error":
+                status_val: Literal["ready", "empty", "stale", "error"] = (
+                    "error" if has_sync_error else "empty"
+                )
+            elif has_sync_error:
                 status_val = "stale"
             else:
                 status_val = "ready"
@@ -415,22 +444,23 @@ class ExtensionService:
                 renderer=widget_decl.renderer,
                 status=status_val,
                 payload=serialized,
-                error_message=row.last_error if status_val == "stale" and row else None,
+                error_message=_SYNC_ERROR_MESSAGE if has_sync_error else None,
                 last_synced_at=row.last_synced_at if row is not None else None,
             )
         except Exception as exc:
             logger.exception(
-                "Widget data fetch failed for extension=%s widget=%s user=%s",
+                "Widget data fetch failed for extension=%s widget=%s user=%s: %s",
                 extension_id,
                 widget_id,
                 user_id,
+                exc,
             )
             return WidgetDataResponse(
                 extension_id=extension_id,
                 widget_id=widget_id,
                 renderer=widget_decl.renderer,
                 status="error",
-                error_message=str(exc)[:240] or "Unable to load widget data.",
+                error_message=_WIDGET_ERROR_MESSAGE,
                 last_synced_at=row.last_synced_at if row is not None else None,
             )
 

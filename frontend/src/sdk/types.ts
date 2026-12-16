@@ -52,6 +52,7 @@ export interface ListItemPayload {
   badge?: string | null;
   badge_tone?: BadgeTone;
   meta?: string | null;
+  href?: string | null;
 }
 
 export interface ListWidgetPayload {

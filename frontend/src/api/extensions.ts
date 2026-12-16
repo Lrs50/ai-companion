@@ -116,6 +116,12 @@ export async function updateExtensionConfig(
   );
 }
 
+export async function syncAllExtensions(): Promise<ExtensionSyncResult[]> {
+  return apiRequest<ExtensionSyncResult[]>("/api/extensions/sync", {
+    method: "POST",
+  });
+}
+
 export async function syncExtension(extensionId: string): Promise<ExtensionSyncResult> {
   return apiRequest<ExtensionSyncResult>(
     `/api/extensions/${encodeURIComponent(extensionId)}/sync`,

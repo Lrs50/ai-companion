@@ -112,7 +112,21 @@ export function WidgetShell({
           </div>
         )}
 
-        {(status === "ready" || status === "stale") && children}
+        {(status === "ready" || status === "stale") && (
+          <>
+            {status === "stale" && errorMessage && (
+              <div
+                className="mb-1.5 rounded-[4px] border border-danger/30 px-2 py-0.5 text-[11px] text-danger leading-[1.35] shrink-0 truncate"
+                style={{ backgroundColor: "var(--color-status-danger-muted)" }}
+                title={errorMessage}
+                role="alert"
+              >
+                {errorMessage}
+              </div>
+            )}
+            {children}
+          </>
+        )}
       </div>
     </section>
   );

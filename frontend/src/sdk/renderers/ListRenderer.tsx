@@ -36,9 +36,20 @@ export function ListRenderer({ data }: { data: ListWidgetPayload }) {
             className="py-1.5 first:pt-0 last:pb-0 flex items-center justify-between gap-2"
           >
             <div className="min-w-0 flex-1">
-              <div className="text-[13px] leading-[1.35] text-ink-primary truncate">
-                {item.title}
-              </div>
+              {item.href ? (
+                <a
+                  href={item.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="block text-[13px] leading-[1.35] text-ink-primary hover:text-accent transition-colors truncate"
+                >
+                  {item.title}
+                </a>
+              ) : (
+                <div className="text-[13px] leading-[1.35] text-ink-primary truncate">
+                  {item.title}
+                </div>
+              )}
               {item.subtitle && (
                 <div className="text-[11px] text-ink-secondary truncate tabular-nums">
                   {item.subtitle}
