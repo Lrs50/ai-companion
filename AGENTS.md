@@ -32,3 +32,4 @@
 ## 5. Git & Commits
 - Work on `master` by default; do not create branches or run `git commit` unless explicitly asked or agreed by the user.
 - At the end of each task, group related changes into logical commits and provide exact `git add <files>` and short, direct Conventional Commit (`feat:`, `fix:`, `docs:`, `chore:`, `refactor:`, `test:`) `git commit -m "..."` commands for the user to run.
+- Keep commits atomic by vertical slice: never bundle separate extensions or unrelated features into one commit or one shared batch test file (give each extension its own dedicated test file and commit).
