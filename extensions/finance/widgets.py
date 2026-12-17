@@ -49,9 +49,23 @@ async def sync_finance(ctx: ExtensionContext, now: datetime) -> None:
         return
     profile = await _load_profile(ctx)
     if profile and _profile_matches_config(ctx, profile):
+        was_needs_review = bool(profile.get("needs_review"))
         sources, bal = _profile_sources(profile)
         if sources or bal:
             await _sync_from_map(ctx, token, profile, now)
+            updated_profile = await _load_profile(ctx)
+            if (
+                updated_profile is not None
+                and bool(updated_profile.get("needs_review"))
+                and not was_needs_review
+            ):
+                await ctx.events.emit(
+                    "structure_changed",
+                    {
+                        "title": _str(updated_profile.get("title")),
+                        "tab": _str(updated_profile.get("tab")),
+                    },
+                )
 
 
 @summarize

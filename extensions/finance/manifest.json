@@ -28,6 +28,10 @@
     "custom_section",
     "dated_log"
   ],
+  "events": [
+    "transaction_added",
+    "structure_changed"
+  ],
   "widgets": [
     {
       "id": "finance.balance",

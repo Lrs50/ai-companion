@@ -38,6 +38,18 @@ class _StubCompanion:
 
 
 @dataclass
+class _StubEvents:
+    emitted: list[tuple[str, dict[str, object]]] = field(default_factory=list)
+
+    async def emit(
+        self,
+        event_type: str,
+        payload: dict[str, object] | None = None,
+    ) -> None:
+        self.emitted.append((event_type, dict(payload) if payload is not None else {}))
+
+
+@dataclass
 class _StubRecords:
     rows: dict[str, ExtensionRecord] = field(default_factory=dict)
 
@@ -97,6 +109,7 @@ class _StubContext:
     secrets: _StubSecrets = field(default_factory=_StubSecrets)
     oauth: _StubOAuth = field(default_factory=_StubOAuth)
     companion: _StubCompanion = field(default_factory=_StubCompanion)
+    events: _StubEvents = field(default_factory=_StubEvents)
     config: dict[str, object] = field(default_factory=dict)
     user_id: str = "u1"
     extension_id: str = "finance"

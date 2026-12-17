@@ -431,6 +431,18 @@ async def add_entry(
             tx_type=tx_type,
         )
     )
+    await ctx.events.emit(
+        "transaction_added",
+        {
+            "description": description.strip() or category.strip(),
+            "category": category.strip() or "Uncategorized",
+            "amount": signed_in,
+            "tx_type": tx_type,
+            "account": account.strip() or section_label,
+            "tab": tab,
+            "occurred_at": dt.isoformat(),
+        },
+    )
 
     mirror_cell = ""
     mirror_tab = _str(profile.get("mirror_log_tab"))
