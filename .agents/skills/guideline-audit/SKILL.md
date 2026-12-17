@@ -42,3 +42,13 @@ the final `just verify`.
    - Extension tests live inside `extensions/<id>/tests/`, never bundled in `backend/tests/`.
    - Extension backend code imports only stdlib + `ai_companion.domain.sdk`; custom
      extension React widgets import only `@sdk`, `react`, and `lucide-react`.
+
+## Broad Codebase Audits (Full-Repo Pass)
+
+When auditing the whole repository rather than just touched files:
+- Fan out parallel read-only `research` subagents on a lightweight model (`flash_lite`),
+  partitioned by architectural slice (backend core & tests, extensions, frontend core,
+  companion/chat, and repo hygiene/tooling).
+- Cross-check subagent reports before presenting findings so host-framework tests or
+  intentional fallbacks are not misclassified as violations.
+- Never modify files during an audit unless the user explicitly asks to apply fixes.

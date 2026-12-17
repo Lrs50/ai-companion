@@ -71,6 +71,11 @@ extensions/<id>/
   credentials, preferences) belongs in `manifest.json` `config_fields` and OAuth—never
   as a form inside a dashboard widget. Widgets exist strictly for glanceable insight or
   recurring daily actions.
+- **Never ask for config the companion can infer:** Omit static format or preference
+  fields from `config_fields` (such as currency, locale, or layout labels) whenever
+  the companion can deduce them directly from the connected source and store them in
+  the Blueprint. Reserve `config_fields` strictly for values that cannot be inferred
+  (e.g., resource links, credentials, or explicit user filters).
 - **Keep every widget distinct and scannable:** Each widget should serve one clear role
   without duplicating sibling widgets. Prefer compact view/filter controls or an inline
   capture bar inside a primary overview card over dedicating a whole card to a single
