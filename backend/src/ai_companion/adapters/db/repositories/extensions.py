@@ -333,13 +333,15 @@ class SqlExtensionRepository:
                     updated_at=updated_utc,
                 )
                 session.add(db_row)
-            else:
-                existing.summary_json = summary_str
-                existing.content_hash = content_hash
-                existing.updated_at = updated_utc
-                db_row = existing
+                await session.commit()
+                return _row_to_slice(db_row)
+            if existing.content_hash == content_hash:
+                return _row_to_slice(existing)
+            existing.summary_json = summary_str
+            existing.content_hash = content_hash
+            existing.updated_at = updated_utc
             await session.commit()
-            return _row_to_slice(db_row)
+            return _row_to_slice(existing)
 
     async def list_world_state_slices(
         self,

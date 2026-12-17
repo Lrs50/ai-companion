@@ -87,7 +87,7 @@ class SqlChatRepository:
                 updated_at=now,
             )
             self._session.add(row)
-            await self._session.flush()
+            await self._session.commit()
 
         await self._session.execute(
             update(ChatMessageRow)
@@ -196,5 +196,5 @@ class SqlChatRepository:
             created_at=message.created_at,
         )
         self._session.add(row)
-        await self._session.flush()
+        await self._session.commit()
         return _row_to_chat_message(row)

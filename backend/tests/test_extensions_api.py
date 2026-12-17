@@ -290,13 +290,21 @@ async def test_extension_sync_logs_full_error_but_returns_simple_user_message(
         "\n".join(
             [
                 "from datetime import datetime",
-                "from ai_companion.domain.sdk import ExtensionContext, ListWidget, sync, widget",
+                "from ai_companion.domain.sdk import (",
+                "    ExtensionContext, ListWidget, WorldStateSlice, summarize, sync, widget,",
+                ")",
                 "@sync",
                 "async def sync_broken(ctx: ExtensionContext, now: datetime) -> None:",
                 "    _ = (ctx, now)",
                 "    raise RuntimeError(",
                 "        'Upstream API failed (HTTP 403): project 999999 disabled at https://internal.example/enable'",
                 "    )",
+                "@summarize",
+                "async def summarize_broken(",
+                "    ctx: ExtensionContext, now: datetime",
+                ") -> WorldStateSlice:",
+                "    _ = (ctx, now)",
+                "    return WorldStateSlice(summary='broken')",
                 "@widget('broken.feed')",
                 "async def feed_widget(",
                 "    ctx: ExtensionContext, config: dict[str, object], now: datetime",
@@ -383,11 +391,19 @@ async def test_sync_all_extensions_endpoint(tmp_path: Path) -> None:
             "\n".join(
                 [
                     "from datetime import datetime",
-                    "from ai_companion.domain.sdk import ExtensionContext, sync",
+                    "from ai_companion.domain.sdk import (",
+                    "    ExtensionContext, WorldStateSlice, summarize, sync,",
+                    ")",
                     "@sync",
                     f"async def sync_{ext_id}(ctx: ExtensionContext, now: datetime) -> None:",
                     "    _ = (ctx, now)",
                     "    return None",
+                    "@summarize",
+                    f"async def sum_{ext_id}(",
+                    "    ctx: ExtensionContext, now: datetime",
+                    ") -> WorldStateSlice:",
+                    "    _ = (ctx, now)",
+                    f"    return WorldStateSlice(summary='{ext_id}')",
                 ]
             ),
             encoding="utf-8",
@@ -429,3 +445,83 @@ async def test_sync_all_extensions_endpoint(tmp_path: Path) -> None:
         assert results[0]["extension_id"] == "alpha"
         assert results[0]["sync_status"] == "ok"
         assert results[0]["last_synced_at"] is not None
+
+
+class _WritingToolRunner(_CapturingAgentRunner):
+    async def stream_turn(
+        self,
+        request: AgentTurnRequest,
+        tool_executor: ToolExecutor,
+    ) -> AsyncIterator[AgentEvent]:
+        self.last_request = request
+        result = await tool_executor.execute_tool(
+            tool_name="ext_sample_write_item",
+            arguments={"title": "Written during stream"},
+        )
+        assert result.ok, result.summary
+        yield AgentEvent(type="token", text=result.summary)
+        yield AgentEvent(type="done")
+
+
+@pytest.mark.asyncio
+async def test_chat_stream_extension_tool_write_does_not_deadlock_sqlite(tmp_path: Path) -> None:
+    ext_root = tmp_path / "extensions"
+    _create_sample_extension(ext_root)
+    ext_py = ext_root / "sample" / "extension.py"
+    ext_py.write_text(
+        ext_py.read_text(encoding="utf-8")
+        + "\n"
+        + "\n".join(
+            [
+                "@agent_tool",
+                "async def write_item(ctx: ExtensionContext, title: str) -> dict[str, object]:",
+                "    '''Delete and upsert an extension record during chat streaming.'''",
+                "    await ctx.records.delete('seed-1')",
+                "    await ctx.records.upsert(",
+                "        RecordInput(",
+                "            record_type='item',",
+                "            external_id='written-1',",
+                "            occurred_at=ctx.now(),",
+                "            payload={'title': title},",
+                "        )",
+                "    )",
+                "    return {'summary': f'Saved {title}.'}",
+            ]
+        ),
+        encoding="utf-8",
+    )
+
+    db_file = (tmp_path / "ext_stream_write.db").as_posix()
+    settings = Settings(
+        database_url=f"sqlite+aiosqlite:///{db_file}",
+        extensions_root_dir=ext_root.as_posix(),
+        encryption_key_file=(tmp_path / ".key").as_posix(),
+        gemini_key="",
+        gemini_api_key="",
+    )
+    app = create_app(settings, agent_runner=_WritingToolRunner(), enable_scheduler=False)
+
+    async with (
+        app.router.lifespan_context(app),
+        AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client,
+    ):
+        reg = await client.post(
+            "/api/auth/register",
+            json={
+                "email": "streamwrite@example.com",
+                "display_name": "Stream Write User",
+                "password": "password1234",
+            },
+        )
+        assert reg.status_code == 201
+        await client.put("/api/extensions/sample/config", json={"enabled": True})
+        await client.post("/api/extensions/sample/sync")
+
+        threads = (await client.get("/api/chat/threads")).json()
+        thread_id = threads[0]["id"]
+        stream_res = await client.post(
+            f"/api/chat/threads/{thread_id}/stream",
+            json={"content": "Write an item now", "surface": "chat_page"},
+        )
+        assert stream_res.status_code == 200
+        assert "Saved Written during stream." in stream_res.text

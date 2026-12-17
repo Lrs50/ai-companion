@@ -26,7 +26,7 @@ class Settings(BaseSettings):
     default_chat_model: str = "gemini-flash-latest"
     default_heartbeat_model: str = "gemini-flash-lite-latest"
     pi_idle_timeout_seconds: int = 300
-    pi_turn_timeout_seconds: int = 90
+    pi_turn_timeout_seconds: int = 120
     heartbeat_interval_seconds: int = 60
     companion_root_dir: str = Field(default_factory=lambda: (REPO_ROOT / "companion").as_posix())
     extensions_root_dir: str = Field(default_factory=lambda: (REPO_ROOT / "extensions").as_posix())

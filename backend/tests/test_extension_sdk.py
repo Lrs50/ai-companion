@@ -1,4 +1,5 @@
 import ast
+import asyncio
 import json
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -10,7 +11,7 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from ai_companion.adapters.crypto import resolve_fernet_cipher
-from ai_companion.adapters.db.base import Base
+from ai_companion.adapters.db.base import Base, create_engine_and_sessionmaker
 from ai_companion.adapters.db.models import UserRow
 from ai_companion.adapters.db.repositories import SqlExtensionRepository
 from ai_companion.adapters.extensions import (
@@ -85,8 +86,15 @@ def test_repo_extensions_obey_manifest_and_import_contracts() -> None:
             continue
         if not (child / "manifest.json").is_file():
             continue
-        load_extension_from_dir(child)
+        loaded = load_extension_from_dir(child)
+        if not loaded.manifest.pixel_icon or not (child / loaded.manifest.pixel_icon).is_file():
+            violations.append(f"{child}: missing pixel_icon asset")
+        tests_dir = child / "tests"
+        if not tests_dir.is_dir() or not any(tests_dir.glob("test_*.py")):
+            violations.append(f"{child}: missing tests/test_*.py inside extension folder")
         for py_file in child.rglob("*.py"):
+            if "tests" in py_file.relative_to(child).parts:
+                continue
             violations.extend(_check_python_file_imports(py_file))
 
     assert not violations, "\n".join(violations)
@@ -136,7 +144,8 @@ def test_fernet_cipher_auto_generates_and_reloads_key(tmp_path: Path) -> None:
 
 def test_file_extension_registry_loads_and_validates_handlers(tmp_path: Path) -> None:
     ext_dir = tmp_path / "demo"
-    ext_dir.mkdir()
+    (ext_dir / "assets").mkdir(parents=True)
+    (ext_dir / "assets" / "icon.png").write_bytes(b"\x89PNG\r\n\x1a\n")
     (ext_dir / "manifest.json").write_text(
         json.dumps(
             {
@@ -215,7 +224,8 @@ def test_file_extension_registry_loads_and_validates_handlers(tmp_path: Path) ->
 
 def test_loader_rejects_missing_widget_handler(tmp_path: Path) -> None:
     ext_dir = tmp_path / "broken"
-    ext_dir.mkdir()
+    (ext_dir / "assets").mkdir(parents=True)
+    (ext_dir / "assets" / "icon.png").write_bytes(b"\x89PNG\r\n\x1a\n")
     (ext_dir / "manifest.json").write_text(
         json.dumps(
             {
@@ -229,6 +239,34 @@ def test_loader_rejects_missing_widget_handler(tmp_path: Path) -> None:
     (ext_dir / "extension.py").write_text("x = 1\n", encoding="utf-8")
 
     with pytest.raises(ValueError, match="missing @widget handler"):
+        load_extension_from_dir(ext_dir)
+
+
+def test_loader_enforces_minimal_extension_contract(tmp_path: Path) -> None:
+    ext_dir = tmp_path / "minimal"
+    (ext_dir / "assets").mkdir(parents=True)
+    (ext_dir / "assets" / "icon.png").write_bytes(b"\x89PNG\r\n\x1a\n")
+    (ext_dir / "manifest.json").write_text(
+        json.dumps({"id": "minimal", "name": "Minimal", "widgets": []}),
+        encoding="utf-8",
+    )
+    (ext_dir / "extension.py").write_text("x = 1\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="must define a @sync handler"):
+        load_extension_from_dir(ext_dir)
+
+    (ext_dir / "extension.py").write_text(
+        "\n".join(
+            [
+                "from datetime import datetime",
+                "from ai_companion.domain.sdk import ExtensionContext, sync",
+                "@sync",
+                "async def do_sync(ctx: ExtensionContext, now: datetime) -> None:",
+                "    _ = (ctx, now)",
+            ]
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ValueError, match="must define a @summarize handler"):
         load_extension_from_dir(ext_dir)
 
 
@@ -256,7 +294,8 @@ async def test_oauth_pkce_exchange_and_auto_refresh(tmp_path: Path) -> None:
         await session.commit()
 
     ext_dir = tmp_path / "cal"
-    ext_dir.mkdir()
+    (ext_dir / "assets").mkdir(parents=True)
+    (ext_dir / "assets" / "icon.png").write_bytes(b"\x89PNG\r\n\x1a\n")
     (ext_dir / "manifest.json").write_text(
         json.dumps(
             {
@@ -272,7 +311,24 @@ async def test_oauth_pkce_exchange_and_auto_refresh(tmp_path: Path) -> None:
         ),
         encoding="utf-8",
     )
-    (ext_dir / "extension.py").write_text("", encoding="utf-8")
+    (ext_dir / "extension.py").write_text(
+        "\n".join(
+            [
+                "from datetime import datetime",
+                "from ai_companion.domain.sdk import (",
+                "    ExtensionContext, WorldStateSlice, summarize, sync,",
+                ")",
+                "@sync",
+                "async def do_sync(ctx: ExtensionContext, now: datetime) -> None:",
+                "    _ = (ctx, now)",
+                "@summarize",
+                "async def do_sum(ctx: ExtensionContext, now: datetime) -> WorldStateSlice:",
+                "    _ = (ctx, now)",
+                "    return WorldStateSlice(summary='ok')",
+            ]
+        ),
+        encoding="utf-8",
+    )
     loaded = load_extension_from_dir(ext_dir)
 
     token_requests: list[dict[str, str]] = []
@@ -451,4 +507,47 @@ async def test_sql_extension_repository_tenant_isolation(tmp_path: Path) -> None
     assert deleted is False
     assert await repo.delete_record(user_id="u-a", extension_id="calendar", external_id="ev-1")
 
+    await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_sqlite_wal_handles_concurrent_world_state_slice_writes(tmp_path: Path) -> None:
+    db_file = (tmp_path / "concurrent.db").as_posix()
+    engine, session_factory = create_engine_and_sessionmaker(f"sqlite+aiosqlite:///{db_file}")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    now = datetime(2026, 12, 16, 13, 0, tzinfo=UTC)
+    async with session_factory() as session:
+        session.add(
+            UserRow(
+                id="u-1",
+                email="u1@example.com",
+                display_name="User One",
+                password_hash="hash",
+                created_at=now,
+            )
+        )
+        await session.commit()
+
+    repo = SqlExtensionRepository(session_factory)
+    await repo.upsert_world_state_slice(
+        user_id="u-1",
+        extension_id="gdrive",
+        slice_data=WorldStateSlice(summary="initial", metrics={"count": 1}),
+        updated_at=now,
+    )
+
+    results = await asyncio.gather(
+        *[
+            repo.upsert_world_state_slice(
+                user_id="u-1",
+                extension_id="gdrive",
+                slice_data=WorldStateSlice(summary=f"update-{idx}", metrics={"count": idx}),
+                updated_at=now + timedelta(seconds=idx),
+            )
+            for idx in range(10)
+        ]
+    )
+    assert len(results) == 10
     await engine.dispose()
