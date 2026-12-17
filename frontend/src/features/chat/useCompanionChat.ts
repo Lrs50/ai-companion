@@ -10,6 +10,7 @@ import {
   fetchThreadMessages,
   prewarmChat,
   renameChatThread,
+  resetQuickChatThread,
   streamThreadMessage,
   undoChatAction,
   type ChatAttachmentMeta,
@@ -53,6 +54,7 @@ export interface CompanionChatState {
   liveMood: CompanionMood | null;
   selectThread: (threadId: string) => Promise<void>;
   createNewThread: (title?: string) => Promise<ChatThread>;
+  startNewQuickChat: () => Promise<ChatThread | null>;
   renameThreadById: (threadId: string, title: string) => Promise<void>;
   deleteThreadById: (threadId: string) => Promise<void>;
   sendMessage: (threadId: string, content: string, options?: SendChatOptions) => Promise<void>;
@@ -121,8 +123,8 @@ function parseCompanionNudge(data: Record<string, unknown>): CompanionNudgePaylo
     card_title: typeof data.card_title === "string" ? data.card_title : null,
     trigger_id: typeof data.trigger_id === "string" ? data.trigger_id : null,
     trigger_label: typeof data.trigger_label === "string" ? data.trigger_label : null,
-    companion_id: typeof data.companion_id === "string" ? data.companion_id : "nebi",
-    companion_name: typeof data.companion_name === "string" ? data.companion_name : "Nebi",
+    companion_id: typeof data.companion_id === "string" ? data.companion_id : "default",
+    companion_name: typeof data.companion_name === "string" ? data.companion_name : "Companion",
     created_at:
       typeof data.created_at === "string" ? data.created_at : new Date().toISOString(),
   };
@@ -339,6 +341,26 @@ export function useCompanionChat({
     setMessagesByThread((prev) => ({ ...prev, [created.id]: [] }));
     setActiveThreadId(created.id);
     return created;
+  }, []);
+
+  const startNewQuickChat = useCallback(async (): Promise<ChatThread | null> => {
+    if (streamingActiveRef.current) {
+      return null;
+    }
+    const fresh = await resetQuickChatThread();
+    const loadedThreads = await fetchChatThreads().catch(() => null);
+    setThreads((prev) => {
+      if (loadedThreads) {
+        return orderThreads(loadedThreads);
+      }
+      const remaining = prev.filter((thread) => thread.id !== fresh.id);
+      return orderThreads([fresh, ...remaining]);
+    });
+    setQuickChatThreadId(fresh.id);
+    setMessagesByThread((prev) => ({ ...prev, [fresh.id]: [] }));
+    setSuggestFullChat(false);
+    setStreaming((prev) => (prev.error === null ? prev : { ...prev, error: null }));
+    return fresh;
   }, []);
 
   const renameThreadById = useCallback(async (threadId: string, title: string): Promise<void> => {
@@ -671,6 +693,7 @@ export function useCompanionChat({
     liveMood,
     selectThread,
     createNewThread,
+    startNewQuickChat,
     renameThreadById,
     deleteThreadById,
     sendMessage,

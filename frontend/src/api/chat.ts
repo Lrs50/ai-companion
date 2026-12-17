@@ -114,6 +114,12 @@ export async function createChatThread(title?: string): Promise<ChatThread> {
   });
 }
 
+export async function resetQuickChatThread(): Promise<ChatThread> {
+  return apiRequest<ChatThread>("/api/chat/threads/quick-chat/reset", {
+    method: "POST",
+  });
+}
+
 export async function renameChatThread(threadId: string, title: string): Promise<ChatThread> {
   return apiRequest<ChatThread>(`/api/chat/threads/${encodeURIComponent(threadId)}`, {
     method: "PATCH",

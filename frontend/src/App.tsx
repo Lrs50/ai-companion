@@ -330,6 +330,10 @@ export function App() {
     await chat.createNewThread();
   }, [chat]);
 
+  const handleNewQuickChat = useCallback(async () => {
+    await chat.startNewQuickChat();
+  }, [chat]);
+
   const handleNudgeFeedback = useCallback(
     async (eventId: string, outcome: EventOutcome) => {
       setBusyNudgeId(eventId);
@@ -537,6 +541,7 @@ export function App() {
                 onUndoAction={chat.undoAction}
                 onSwitchToBubble={() => setDashboardChatMode("bubble")}
                 onOpenFullChat={handleOpenFullChat}
+                onNewConversation={handleNewQuickChat}
                 onClose={() => setDashboardChatMode("closed")}
               />
             )}
@@ -572,6 +577,7 @@ export function App() {
             }
             onCloseChat={() => setDashboardChatMode("closed")}
             onDockToDrawer={handleDockToDrawer}
+            onNewConversation={handleNewQuickChat}
             rightInsetPx={dashboardChatMode === "drawer" ? 400 : 0}
           />
 

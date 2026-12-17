@@ -57,6 +57,7 @@ interface CompanionOverlayProps {
   onToggleChat?: () => void;
   onCloseChat?: () => void;
   onDockToDrawer?: () => void;
+  onNewConversation?: () => Promise<void>;
   rightInsetPx?: number;
 }
 
@@ -97,6 +98,7 @@ export function CompanionOverlay({
   onToggleChat,
   onCloseChat,
   onDockToDrawer,
+  onNewConversation,
   rightInsetPx = 0,
 }: CompanionOverlayProps) {
   const [fetchedManifest, setFetchedManifest] = useState<CompanionManifest | null>(null);
@@ -922,6 +924,7 @@ export function CompanionOverlay({
           onSend={handleSendFromBox}
           onClose={closeChat}
           onDockToDrawer={onDockToDrawer}
+          onNewConversation={onNewConversation}
           streaming={streaming}
           quickChatThreadId={quickChatThreadId}
           busyActionIds={busyActionIds}

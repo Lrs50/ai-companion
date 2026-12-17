@@ -137,6 +137,17 @@ async def create_thread(
     )
 
 
+@router.post("/threads/quick-chat/reset", response_model=ChatThread)
+async def reset_quick_chat(
+    current_user: Annotated[User, Depends(get_current_user)],
+    service: Annotated[ChatService, Depends(get_chat_service)],
+) -> ChatThread:
+    return await service.reset_quick_chat(
+        user_id=current_user.id,
+        now=datetime.now(UTC),
+    )
+
+
 @router.patch("/threads/{thread_id}", response_model=ChatThread)
 async def rename_thread(
     thread_id: str,

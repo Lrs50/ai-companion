@@ -102,6 +102,46 @@ class ChatService:
     ) -> ChatThread:
         return await self._repo.get_or_create_quick_chat_thread(user_id=user_id, now=now)
 
+    async def reset_quick_chat(
+        self,
+        *,
+        user_id: str,
+        now: datetime,
+    ) -> ChatThread:
+        current = await self._repo.get_or_create_quick_chat_thread(user_id=user_id, now=now)
+        existing = await self._repo.list_messages(
+            user_id=user_id,
+            thread_id=current.id,
+            limit=50,
+        )
+        if not existing:
+            return current
+
+        archived_title: str | None = None
+        if current.title == "Quick Chat":
+            first_user_msg = next((m for m in existing if m.role == "user"), None)
+            archived_title = (
+                _auto_thread_title(first_user_msg.content)
+                if first_user_msg is not None
+                else "Previous Quick Chat"
+            )
+
+        await self._repo.demote_quick_chat_thread(
+            user_id=user_id,
+            thread_id=current.id,
+            title=archived_title,
+            updated_at=now,
+        )
+        fresh = ChatThread(
+            id=str(uuid.uuid4()),
+            user_id=user_id,
+            title="Quick Chat",
+            is_default_quick_chat=True,
+            created_at=now,
+            updated_at=now,
+        )
+        return await self._repo.create_thread(fresh)
+
     async def create_thread(
         self,
         *,

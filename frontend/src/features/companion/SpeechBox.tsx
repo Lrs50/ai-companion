@@ -8,6 +8,7 @@ import {
   Pin,
   Send,
   Square,
+  SquarePen,
   X,
 } from "lucide-react";
 import type { ChatMessage } from "../../api";
@@ -27,6 +28,7 @@ interface SpeechBoxProps {
   onSend: (content: string) => Promise<void>;
   onClose: () => void;
   onDockToDrawer?: () => void;
+  onNewConversation?: () => Promise<void>;
   streaming?: StreamingState;
   quickChatThreadId?: string | null;
   busyActionIds?: Record<string, boolean>;
@@ -72,6 +74,7 @@ export function SpeechBox({
   onSend,
   onClose,
   onDockToDrawer,
+  onNewConversation,
   streaming,
   quickChatThreadId,
   busyActionIds,
@@ -86,6 +89,7 @@ export function SpeechBox({
   const [draft, setDraft] = useState("");
   const [expanded, setExpanded] = useState(false);
   const [pinned, setPinned] = useState(false);
+  const [resetting, setResetting] = useState(false);
   const boxRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const threadEndRef = useRef<HTMLDivElement | null>(null);
@@ -272,6 +276,27 @@ export function SpeechBox({
             >
               <PanelRightOpen className="w-3 h-3" />
               <span>Dock</span>
+            </button>
+          )}
+
+          {onNewConversation && (
+            <button
+              type="button"
+              disabled={resetting || isStreaming || messages.length === 0}
+              onClick={() => {
+                setResetting(true);
+                void onNewConversation()
+                  .then(() => {
+                    setExpanded(false);
+                    textareaRef.current?.focus();
+                  })
+                  .finally(() => setResetting(false));
+              }}
+              title="New conversation"
+              aria-label="New conversation"
+              className="w-6 h-6 rounded-[4px] text-ink-secondary hover:text-ink-primary hover:bg-hover flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <SquarePen className="w-3.5 h-3.5" />
             </button>
           )}
 

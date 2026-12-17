@@ -91,6 +91,14 @@ class ChatRepository(Protocol):
         user_id: str,
         now: datetime,
     ) -> ChatThread: ...
+    async def demote_quick_chat_thread(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        title: str | None,
+        updated_at: datetime,
+    ) -> None: ...
     async def create_thread(self, thread: ChatThread) -> ChatThread: ...
     async def rename_thread(
         self,

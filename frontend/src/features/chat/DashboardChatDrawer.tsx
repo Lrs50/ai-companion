@@ -16,6 +16,7 @@ import {
   Send,
   Sparkles,
   Square,
+  SquarePen,
   X,
 } from "lucide-react";
 import type { ChatMessage, ImageAttachment, SendChatOptions } from "../../api";
@@ -44,6 +45,7 @@ export interface DashboardChatDrawerProps {
   onUndoAction: (actionId: string) => Promise<void>;
   onSwitchToBubble: () => void;
   onOpenFullChat: () => void;
+  onNewConversation?: () => Promise<void>;
   onClose: () => void;
 }
 
@@ -63,6 +65,7 @@ export function DashboardChatDrawer({
   onUndoAction,
   onSwitchToBubble,
   onOpenFullChat,
+  onNewConversation,
   onClose,
 }: DashboardChatDrawerProps) {
   const [draft, setDraft] = useState("");
@@ -70,12 +73,13 @@ export function DashboardChatDrawer({
   const [imageError, setImageError] = useState<string | null>(null);
   const [webSearch, setWebSearch] = useState(true);
   const [thinkDeeper, setThinkDeeper] = useState(false);
+  const [resetting, setResetting] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const messagesEndRef = useRef<HTMLDivElement | null>(null);
 
-  const companionName = manifest?.name ?? "Nebi";
+  const companionName = manifest?.name ?? "Companion";
   const portraitSrc =
     manifest && manifest.portraits.idle
       ? `/api/companions/${encodeURIComponent(manifest.id)}/assets/${manifest.portraits.idle}`
@@ -234,6 +238,25 @@ export function DashboardChatDrawer({
             <PanelRightClose className="w-3 h-3" />
             <span>Bubble</span>
           </button>
+          {onNewConversation && (
+            <button
+              type="button"
+              disabled={resetting || showStreaming || messages.length === 0}
+              onClick={() => {
+                setResetting(true);
+                void onNewConversation()
+                  .then(() => {
+                    textareaRef.current?.focus();
+                  })
+                  .finally(() => setResetting(false));
+              }}
+              title="New conversation"
+              aria-label="New conversation"
+              className="w-6 h-6 rounded-[4px] text-ink-secondary hover:text-ink-primary hover:bg-hover flex items-center justify-center transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+            >
+              <SquarePen className="w-3.5 h-3.5" />
+            </button>
+          )}
           <button
             type="button"
             onClick={onOpenFullChat}

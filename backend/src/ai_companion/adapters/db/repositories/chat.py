@@ -100,6 +100,30 @@ class SqlChatRepository:
         await self._session.flush()
         return _row_to_chat_thread(row)
 
+    async def demote_quick_chat_thread(
+        self,
+        *,
+        user_id: str,
+        thread_id: str,
+        title: str | None,
+        updated_at: datetime,
+    ) -> None:
+        values: dict[str, object] = {
+            "is_default_quick_chat": False,
+            "updated_at": updated_at,
+        }
+        if title is not None:
+            values["title"] = title
+        await self._session.execute(
+            update(ChatThreadRow)
+            .where(
+                ChatThreadRow.user_id == user_id,
+                ChatThreadRow.id == thread_id,
+            )
+            .values(**values)
+        )
+        await self._session.flush()
+
     async def create_thread(self, thread: ChatThread) -> ChatThread:
         row = ChatThreadRow(
             id=thread.id,

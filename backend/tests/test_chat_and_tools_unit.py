@@ -3,7 +3,6 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from tests.companion_brain_fixtures import FakeAgentRunner, FakeWebSearcher, UnitContext
 
 from ai_companion.adapters.events import UserEventBroker
 from ai_companion.domain.chat import CreateThreadRequest, SendChatRequest
@@ -16,6 +15,7 @@ from ai_companion.domain.triggers import (
 )
 from ai_companion.services.chat import ChatService
 from ai_companion.services.tools import CompanionToolExecutor
+from tests.companion_brain_fixtures import FakeAgentRunner, FakeWebSearcher, UnitContext
 
 pytest_plugins = ["tests.companion_brain_fixtures"]
 
@@ -370,3 +370,49 @@ async def test_chat_service_streaming_turn_and_quick_chat_deletion_guard(ctx: Un
 
     await chat_service.delete_thread(user_id=ctx.user.id, thread_id=new_thread.id)
     assert await ctx.chat_repo.get_thread(user_id=ctx.user.id, thread_id=new_thread.id) is None
+
+
+@pytest.mark.asyncio
+async def test_reset_quick_chat_archives_previous_and_promotes_fresh(ctx: UnitContext) -> None:
+    chat_service = ChatService(
+        repo=ctx.chat_repo,
+        dashboard_repo=ctx.dashboard_repo,
+        memory_repo=ctx.memory_repo,
+        trigger_repo=ctx.trigger_repo,
+        action_service=ctx.action_service,
+        preferences_service=ctx.preferences_service,
+        companion_catalog=ctx.catalog,
+        agent_runner=None,
+        web_searcher=FakeWebSearcher(),
+        default_chat_model="gemini-flash-latest",
+    )
+
+    initial = await chat_service.get_or_create_quick_chat(user_id=ctx.user.id, now=BASE_NOW)
+    # Empty quick chat reset is a safe no-op
+    same = await chat_service.reset_quick_chat(user_id=ctx.user.id, now=BASE_NOW)
+    assert same.id == initial.id
+
+    # Send a message in quick chat, then reset
+    await chat_service.send_message(
+        user=ctx.user,
+        payload=SendChatRequest(content="Plan my evening workout and dinner"),
+        now=BASE_NOW,
+        thread_id=initial.id,
+    )
+    later = BASE_NOW + timedelta(minutes=5)
+    fresh = await chat_service.reset_quick_chat(user_id=ctx.user.id, now=later)
+
+    assert fresh.id != initial.id
+    assert fresh.is_default_quick_chat is True
+    assert fresh.title == "Quick Chat"
+    assert await chat_service.list_thread_messages(user_id=ctx.user.id, thread_id=fresh.id) == []
+
+    archived = await ctx.chat_repo.get_thread(user_id=ctx.user.id, thread_id=initial.id)
+    assert archived is not None
+    assert archived.is_default_quick_chat is False
+    assert archived.title.startswith("Plan my evening workout")
+    archived_msgs = await chat_service.list_thread_messages(
+        user_id=ctx.user.id,
+        thread_id=initial.id,
+    )
+    assert len(archived_msgs) == 2
