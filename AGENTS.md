@@ -24,6 +24,7 @@
 2. **Run deterministic checks:** `just verify` (lint, format, strict typecheck, layer contracts, tests).
 3. **Verify runtime behavior:** Static checks and in-process `ASGITransport` tests alone are not proof—for backend/runtime changes, follow the `backend-runtime-verification` skill (exercise the real running `uvicorn --reload` server over HTTP and log any caught adapter/runtime exceptions) and include the command and result in your summary.
 4. **Inspect frontend visually:** For any frontend change, follow the `frontend-visual-inspection` skill—open the running app in the browser and verify computed element geometry, zero clipping/overflow, zoomed close-ups of changed visuals/pixel art, interactive states, and console/network health before finishing.
+5. **Audit against guidelines:** After implementing or refactoring code, follow the `guideline-audit` skill on all touched/created files (size cap, zero escape hatches, data-driven companion names, destructive tool confirmation guards, design tokens, and layer boundaries) before finishing.
 
 ## 4. Escapes & Escalation (Twice Rule)
 - **No escape hatches:** Do not add `# type: ignore`, `# noqa`, `@ts-ignore`, or `any` to silence checks. Fix the root issue.
