@@ -69,6 +69,7 @@ function NoteCard({
       iconSrc="/assets/icons/note.png"
       metaText={saveLabel}
       customizeMode={customizeMode}
+      onRename={(nextTitle) => void onUpdateConfig(card.id, { ...card.config, title: nextTitle })}
       onRemove={() => void onDeleteCard(card.id)}
       headerActions={
         <CardTriggersPopover
@@ -150,6 +151,7 @@ function ChecklistCard({
       iconSrc="/assets/icons/checklist.png"
       metaText={`${doneCount}/${items.length}`}
       customizeMode={customizeMode}
+      onRename={(nextTitle) => void onUpdateConfig(card.id, { ...card.config, title: nextTitle })}
       onRemove={() => void onDeleteCard(card.id)}
       headerActions={
         <CardTriggersPopover
@@ -232,10 +234,14 @@ function ChecklistCard({
 function MemoryCard({
   card,
   customizeMode,
+  onUpdateConfig,
   onDeleteCard,
   memories,
   onSaveMemory,
-}: Pick<CoreCardProps, "card" | "customizeMode" | "onDeleteCard" | "memories" | "onSaveMemory">) {
+}: Pick<
+  CoreCardProps,
+  "card" | "customizeMode" | "onUpdateConfig" | "onDeleteCard" | "memories" | "onSaveMemory"
+>) {
   const category = card.config.category ?? "profile";
   const matching = memories.find((m) => m.category === category);
   const [contentMd, setContentMd] = useState(matching?.content_md ?? "");
@@ -273,6 +279,7 @@ function MemoryCard({
       iconSrc="/assets/icons/memory.png"
       metaText={`${category} · ${saveLabel}`}
       customizeMode={customizeMode}
+      onRename={(nextTitle) => void onUpdateConfig(card.id, { ...card.config, title: nextTitle })}
       onRemove={() => void onDeleteCard(card.id)}
     >
       <textarea

@@ -196,6 +196,7 @@ export function ExtensionCard({
       emptyMessage={emptyMessage}
       onRetry={() => void handleSyncAndReload()}
       customizeMode={customizeMode}
+      onRename={(nextTitle) => void onUpdateConfig(card.id, { ...card.config, title: nextTitle })}
       onRemove={() => void onDeleteCard(card.id)}
       headerActions={
         <div className="flex items-center gap-1">

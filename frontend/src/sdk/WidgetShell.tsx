@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { GripVertical, X } from "lucide-react";
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { GripVertical, Pencil, X } from "lucide-react";
 import { PixelIcon } from "./PixelIcon";
 
 export type WidgetStatus = "ready" | "loading" | "empty" | "stale" | "error";
@@ -13,6 +13,7 @@ interface WidgetShellProps {
   emptyMessage?: string;
   onRetry?: () => void;
   customizeMode?: boolean;
+  onRename?: (nextTitle: string) => void;
   onRemove?: () => void;
   headerActions?: ReactNode;
   children?: ReactNode;
@@ -27,10 +28,65 @@ export function WidgetShell({
   emptyMessage,
   onRetry,
   customizeMode = false,
+  onRename,
   onRemove,
   headerActions,
   children,
 }: WidgetShellProps) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(title);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const committedRef = useRef(false);
+
+  useEffect(() => {
+    if (!editing) {
+      setDraft(title);
+    }
+  }, [title, editing]);
+
+  useEffect(() => {
+    if (editing) {
+      committedRef.current = false;
+      inputRef.current?.focus();
+      inputRef.current?.select();
+    }
+  }, [editing]);
+
+  function startEditing() {
+    if (!onRename) {
+      return;
+    }
+    committedRef.current = false;
+    setDraft(title);
+    setEditing(true);
+  }
+
+  function commitRename() {
+    if (committedRef.current) {
+      return;
+    }
+    committedRef.current = true;
+    const trimmed = draft.trim();
+    setEditing(false);
+    if (trimmed && trimmed !== title && onRename) {
+      onRename(trimmed);
+    } else {
+      setDraft(title);
+    }
+  }
+
+  function handleKeyDown(event: KeyboardEvent<HTMLInputElement>) {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      commitRename();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
+      committedRef.current = true;
+      setDraft(title);
+      setEditing(false);
+    }
+  }
+
   return (
     <section
       className={`h-full w-full flex flex-col rounded-[6px] bg-surface border overflow-hidden transition-colors duration-[120ms] ${
@@ -38,13 +94,13 @@ export function WidgetShell({
       }`}
     >
       <header
-        className="flex items-center justify-between gap-2 px-3 border-b border-border-subtle shrink-0"
+        className="group/header flex items-center justify-between gap-2 px-3 border-b border-border-subtle shrink-0"
         style={{ height: "var(--space-widget-header-height)" }}
       >
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
           {customizeMode && (
             <span
-              className="widget-drag-handle cursor-grab active:cursor-grabbing text-ink-muted hover:text-ink-primary flex items-center"
+              className="widget-drag-handle cursor-grab active:cursor-grabbing text-ink-muted hover:text-ink-primary flex items-center shrink-0"
               title="Drag to move card"
               aria-label="Drag to move card"
             >
@@ -52,9 +108,47 @@ export function WidgetShell({
             </span>
           )}
           <PixelIcon src={iconSrc} size={24} />
-          <h2 className="text-[14px] font-semibold tracking-[-0.01em] text-ink-primary truncate">
-            {title}
-          </h2>
+          {editing ? (
+            <input
+              ref={inputRef}
+              type="text"
+              value={draft}
+              maxLength={80}
+              onChange={(e) => setDraft(e.target.value)}
+              onBlur={commitRename}
+              onKeyDown={handleKeyDown}
+              onMouseDown={(e) => e.stopPropagation()}
+              aria-label="Rename widget"
+              className="flex-1 min-w-0 h-6 px-1.5 rounded-[4px] bg-inset border border-border-focus text-[13px] font-semibold tracking-[-0.01em] text-ink-primary focus:outline-none"
+            />
+          ) : (
+            <div className="flex items-center gap-1 min-w-0">
+              <h2
+                onDoubleClick={startEditing}
+                title={onRename ? `${title} (double-click to rename)` : title}
+                className={`text-[14px] font-semibold tracking-[-0.01em] text-ink-primary truncate ${
+                  onRename ? "cursor-text" : ""
+                }`}
+              >
+                {title}
+              </h2>
+              {onRename && (
+                <button
+                  type="button"
+                  onClick={startEditing}
+                  aria-label={`Rename ${title}`}
+                  title="Rename widget"
+                  className={`w-5 h-5 rounded-[4px] flex items-center justify-center text-ink-muted hover:text-ink-primary hover:bg-hover transition-opacity shrink-0 cursor-pointer ${
+                    customizeMode
+                      ? "opacity-100"
+                      : "opacity-0 group-hover/header:opacity-100 focus:opacity-100"
+                  }`}
+                >
+                  <Pencil className="w-3 h-3" />
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5 shrink-0">
