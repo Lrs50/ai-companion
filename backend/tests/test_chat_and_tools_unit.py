@@ -1,19 +1,46 @@
 import asyncio
 import uuid
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
+from ai_companion.adapters.companions import FileCompanionCatalog
+from ai_companion.adapters.crypto import resolve_fernet_cipher
+from ai_companion.adapters.db.base import Base, create_engine_and_sessionmaker
+from ai_companion.adapters.db.models import UserRow
+from ai_companion.adapters.db.repositories import (
+    SqlActionRepository,
+    SqlChatRepository,
+    SqlDashboardRepository,
+    SqlExtensionRepository,
+    SqlMemoryRepository,
+    SqlPreferencesRepository,
+    SqlTriggerRepository,
+)
 from ai_companion.adapters.events import UserEventBroker
+from ai_companion.adapters.extensions import (
+    FileExtensionRegistry,
+    HostExtensionContextFactory,
+    OAuthManager,
+)
+from ai_companion.adapters.settings import REPO_ROOT
+from ai_companion.domain.agent import AgentEvent, AgentTurnRequest, ToolExecutor, ToolSchema
+from ai_companion.domain.auth import User
 from ai_companion.domain.chat import CreateThreadRequest, SendChatRequest
 from ai_companion.domain.dashboard import CardConfig, ChecklistItem, DashboardCard
 from ai_companion.domain.errors import ValidationError
+from ai_companion.domain.extensions import UpdateExtensionConfigRequest
 from ai_companion.domain.preferences import UpdatePreferencesRequest
 from ai_companion.domain.triggers import (
     CreateTriggerRequest,
     TriggerSchedule,
 )
+from ai_companion.services.actions import CompanionActionService
 from ai_companion.services.chat import ChatService
+from ai_companion.services.extensions import ExtensionService
+from ai_companion.services.preferences import PreferencesService
 from ai_companion.services.tools import CompanionToolExecutor
 from tests.companion_brain_fixtures import FakeAgentRunner, FakeWebSearcher, UnitContext
 
@@ -416,3 +443,160 @@ async def test_reset_quick_chat_archives_previous_and_promotes_fresh(ctx: UnitCo
         thread_id=initial.id,
     )
     assert len(archived_msgs) == 2
+
+
+@pytest.mark.asyncio
+async def test_stream_turn_does_not_deadlock_sqlite_with_extension_and_card_writes(
+    tmp_path: Path,
+) -> None:
+    db_file = (tmp_path / "no_deadlock.db").as_posix()
+    engine, session_factory = create_engine_and_sessionmaker(f"sqlite+aiosqlite:///{db_file}")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    user_id = "u-lock-test"
+    user = User(
+        id=user_id,
+        email="lock@example.com",
+        display_name="Lock Tester",
+        created_at=BASE_NOW,
+    )
+    async with session_factory() as setup_session:
+        setup_session.add(
+            UserRow(
+                id=user_id,
+                email=user.email,
+                display_name=user.display_name,
+                password_hash="hash",
+                created_at=BASE_NOW,
+            )
+        )
+        await setup_session.flush()
+        dash_setup = SqlDashboardRepository(setup_session)
+        space = await dash_setup.create_space(
+            space_id="sp-1",
+            user_id=user_id,
+            name="Home",
+            position=0,
+            created_at=BASE_NOW,
+        )
+        card = await dash_setup.create_card(
+            DashboardCard(
+                id="card-del",
+                user_id=user_id,
+                space_id=space.id,
+                widget_id="core.note",
+                x=0,
+                y=0,
+                w=4,
+                h=3,
+                config=CardConfig(title="Today"),
+                created_at=BASE_NOW,
+                updated_at=BASE_NOW,
+            )
+        )
+        await setup_session.commit()
+
+    registry = FileExtensionRegistry(REPO_ROOT / "extensions")
+    ext_repo = SqlExtensionRepository(session_factory)
+    cipher = resolve_fernet_cipher("", tmp_path / ".key")
+    oauth = OAuthManager(credentials_resolver=lambda _p: None)
+    ext_service = ExtensionService(
+        registry=registry,
+        repo=ext_repo,
+        cipher=cipher,
+        oauth=oauth,
+        context_factory=HostExtensionContextFactory(
+            repo=ext_repo,
+            cipher=cipher,
+            oauth_manager=oauth,
+        ),
+    )
+    await ext_service.update_config(
+        user_id=user_id,
+        extension_id="google_tasks",
+        payload=UpdateExtensionConfigRequest(enabled=True),
+        now=BASE_NOW,
+    )
+
+    class _ConcurrentWriteRunner:
+        async def stream_turn(
+            self,
+            request: AgentTurnRequest,
+            tool_executor: ToolExecutor,
+        ) -> AsyncIterator[AgentEvent]:
+            _ = request
+            mem_res = await tool_executor.execute_tool(
+                tool_name="upsert_memory",
+                arguments={"category": "preferences", "content_md": "- Use Google Tasks"},
+            )
+            assert mem_res.ok is True
+
+            # Concurrent external session deleting a card while chat turn is mid-flight
+            async with session_factory() as card_session:
+                card_repo = SqlDashboardRepository(card_session)
+                deleted = await card_repo.delete_card(user_id=user_id, card_id=card.id)
+                await card_session.commit()
+                assert deleted is True
+
+            # Extension tool writing on its own separate SQLite session
+            task_res = await tool_executor.execute_tool(
+                tool_name="ext_google_tasks_create_task",
+                arguments={"title": "Gym with girlfriend"},
+            )
+            assert task_res.ok is True
+            yield AgentEvent(type="token", text="Done without lock!")
+            yield AgentEvent(type="done", text="Done without lock!")
+
+        async def prewarm(
+            self,
+            *,
+            user_id: str,
+            model: str,
+            tools: list[ToolSchema],
+        ) -> None:
+            _ = (user_id, model, tools)
+
+        async def abort_turn(self, *, user_id: str) -> bool:
+            _ = user_id
+            return False
+
+        async def shutdown(self) -> None:
+            return None
+
+    async with session_factory() as chat_session:
+        dash_repo = SqlDashboardRepository(chat_session)
+        mem_repo = SqlMemoryRepository(chat_session)
+        trig_repo = SqlTriggerRepository(chat_session)
+        chat_service = ChatService(
+            repo=SqlChatRepository(chat_session),
+            dashboard_repo=dash_repo,
+            memory_repo=mem_repo,
+            trigger_repo=trig_repo,
+            action_service=CompanionActionService(
+                action_repo=SqlActionRepository(chat_session),
+                dashboard_repo=dash_repo,
+                memory_repo=mem_repo,
+                trigger_repo=trig_repo,
+            ),
+            preferences_service=PreferencesService(
+                repo=SqlPreferencesRepository(chat_session),
+                companion_catalog=FileCompanionCatalog(REPO_ROOT / "companion"),
+            ),
+            agent_runner=_ConcurrentWriteRunner(),
+            extension_service=ext_service,
+            commit_fn=chat_session.commit,
+        )
+        events = [
+            ev
+            async for ev in chat_service.stream_turn(
+                user=user,
+                thread_id=None,
+                payload=SendChatRequest(content="Use google tasks"),
+                now=BASE_NOW,
+            )
+        ]
+        await chat_session.commit()
+
+    assert any(ev.type == "done" for ev in events)
+    await engine.dispose()

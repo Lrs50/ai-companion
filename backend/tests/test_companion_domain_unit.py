@@ -3,7 +3,6 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
-from tests.companion_brain_fixtures import UnitContext
 
 from ai_companion.adapters.companions import FileCompanionCatalog
 from ai_companion.domain.companion import (
@@ -23,6 +22,7 @@ from ai_companion.domain.triggers import (
     validate_trigger_schedule,
 )
 from ai_companion.services.tools import get_core_tool_schemas
+from tests.companion_brain_fixtures import UnitContext
 
 pytest_plugins = ["tests.companion_brain_fixtures"]
 

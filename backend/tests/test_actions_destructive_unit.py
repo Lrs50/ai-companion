@@ -2,7 +2,6 @@ import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
-from tests.companion_brain_fixtures import UnitContext
 
 from ai_companion.domain.actions import to_public_action
 from ai_companion.domain.dashboard import CardConfig, ChecklistItem, DashboardCard
@@ -11,6 +10,7 @@ from ai_companion.domain.triggers import (
     CreateTriggerRequest,
     TriggerSchedule,
 )
+from tests.companion_brain_fixtures import UnitContext
 
 pytest_plugins = ["tests.companion_brain_fixtures"]
 
