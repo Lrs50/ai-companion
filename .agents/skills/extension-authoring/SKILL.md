@@ -50,6 +50,16 @@ extensions/<id>/
   compact (avoid deeply nested JSON DSLs that cause models to loop or time out), and
   return explicit, non-ambiguous errors on mismatch so the companion reports the issue
   instead of retrying blind writes.
+- **Empower the companion safely within authorized scopes:** Expose the practical API
+  operations the user expects (creating, reading, updating, organizing) via `@agent_tool`
+  instead of forcing manual steps when the declared OAuth scope supports them. For any
+  destructive, irreversible, or overwriting operation, enforce a mechanical confirmation
+  guard (`confirmed: bool = False` returning a preview of affected data) so the companion
+  must present the impact and wait for explicit user confirmation first.
+- **Keep extension modules focused (~400–500 lines):** Split growing extensions into
+  sibling Python modules inside `extensions/<id>/` (imported via relative imports, with
+  `extension.py` as a thin hook entry point) and split large test suites into focused
+  files under `extensions/<id>/tests/`.
 - **Preserve data fidelity:** Keep numeric signs intact through parsing and aggregation
   (negative values may be refunds, splits, or adjustments), sort activity queries
   explicitly by recency rather than assuming store order, and never fabricate dates when
@@ -84,7 +94,9 @@ extensions/<id>/
      saved Blueprint with zero LLM cost; on structural drift, pause blind writes and surface
      a one-click path for the companion to re-investigate.
   4. **Natural interaction:** Use `askCompanion(prompt)` inline in custom widgets whenever
-     plain-text input or clarifying follow-ups beat a rigid multi-field form.
+     plain-text input or clarifying follow-ups beat a rigid multi-field form. Keep widget
+     prompts in plain human language—never embed internal tool names or duplicate backend
+     parameter schemas in frontend prompt strings.
 
 ## 4. Frontend & Built-In Renderers
 
@@ -94,7 +106,9 @@ extensions/<id>/
 - **Custom React widgets (`frontend/index.tsx`):**
   - Import **only** from `@sdk`, `react`, and `lucide-react` (enforced by ESLint).
   - Export `default` implementing `ExtensionFrontendModule` (`{ widgets: { "<id>.<name>": Component } }`);
-    the host wraps it in `WidgetShell` automatically.
+    the host wraps it in `WidgetShell` automatically. Split multiple or complex custom
+    widgets into sibling `.tsx` files under `extensions/<id>/frontend/` with `index.tsx`
+    as thin wiring.
   - Tailwind v4 scans `extensions/` via `@source "../../../extensions";` in
     `frontend/src/design/tokens.css`—always restart Vite if a new extension adds
     previously unseen utility classes and verify rendered geometry in the browser.
