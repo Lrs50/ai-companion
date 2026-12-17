@@ -1,5 +1,6 @@
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from typing import Literal
 from urllib.parse import unquote
 
 from ai_companion.domain.sdk import (
@@ -59,6 +60,13 @@ class _StubRecords:
             await self.upsert(item)
         return len(records)
 
+    async def replace_type(self, record_type: str, records: list[RecordInput]) -> int:
+        keep_ids = {item.external_id for item in records}
+        for ext_id in list(self.rows.keys()):
+            if self.rows[ext_id].record_type == record_type and ext_id not in keep_ids:
+                del self.rows[ext_id]
+        return await self.upsert_many(records)
+
     async def delete(self, external_id: str) -> bool:
         return self.rows.pop(external_id, None) is not None
 
@@ -69,6 +77,7 @@ class _StubRecords:
         since: datetime | None = None,
         until: datetime | None = None,
         limit: int = 50,
+        order: Literal["asc", "desc"] = "asc",
     ) -> list[ExtensionRecord]:
         matched = [
             rec
@@ -77,7 +86,7 @@ class _StubRecords:
             and (since is None or rec.occurred_at >= since)
             and (until is None or rec.occurred_at <= until)
         ]
-        matched.sort(key=lambda r: r.occurred_at, reverse=True)
+        matched.sort(key=lambda r: r.occurred_at, reverse=(order == "desc"))
         return matched[:limit]
 
 
