@@ -445,6 +445,56 @@ def get_core_tool_schemas(*, web_search_enabled: bool = True) -> list[ToolSchema
             ),
         ),
         ToolSchema(
+            name="list_automations",
+            label="List Automations",
+            description="List the user's event-driven automation rules.",
+            parameters=_object_schema({}),
+        ),
+        ToolSchema(
+            name="create_automation",
+            label="Create Automation",
+            description=(
+                "Create an event-driven automation rule that runs automatically when an "
+                "extension emits an event (e.g. event_source='google_tasks', "
+                "event_type='task_completed')."
+            ),
+            parameters=_object_schema(
+                {
+                    "name": {
+                        "type": "string",
+                        "description": "Short human-readable name for the rule.",
+                    },
+                    "event_source": {
+                        "type": "string",
+                        "description": "Extension ID (e.g. 'google_tasks') or '*' for any.",
+                    },
+                    "event_type": {
+                        "type": "string",
+                        "description": "Event name (e.g. 'task_completed') or '*' for any.",
+                    },
+                    "instruction": {
+                        "type": "string",
+                        "description": "Exact instruction for what to do when the event fires.",
+                    },
+                },
+                required=["name", "event_source", "event_type", "instruction"],
+            ),
+        ),
+        ToolSchema(
+            name="delete_automation",
+            label="Delete Automation",
+            description="Delete an event-driven automation rule by ID.",
+            parameters=_object_schema(
+                {
+                    "automation_id": {
+                        "type": "string",
+                        "description": "ID of the automation rule to delete.",
+                    },
+                },
+                required=["automation_id"],
+            ),
+        ),
+        ToolSchema(
             name="set_companion_mood",
             label="Set Companion Mood",
             description="Update the companion's displayed mood and optional perch location.",

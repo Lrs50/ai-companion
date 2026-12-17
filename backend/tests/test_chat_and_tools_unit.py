@@ -352,7 +352,7 @@ async def test_chat_service_streaming_turn_and_quick_chat_deletion_guard(ctx: Un
     # Verify prompt, thinking level, and tool schemas sent to FakeAgentRunner
     assert len(runner.requests) == 1
     assert runner.requests[0].thinking_level == "low"
-    assert len(runner.requests[0].tools) == 20
+    assert len(runner.requests[0].tools) == 23
     sent_prompt = runner.requests[0].system_prompt
     assert "Nebi" in sent_prompt
     assert "Dairy-free milk" in sent_prompt
@@ -364,7 +364,7 @@ async def test_chat_service_streaming_turn_and_quick_chat_deletion_guard(ctx: Un
     prewarm_user_id, prewarm_model, prewarm_tools = runner.prewarm_calls[0]
     assert prewarm_user_id == ctx.user.id
     assert prewarm_model == "gemini-flash-latest"
-    assert len(prewarm_tools) == 20
+    assert len(prewarm_tools) == 23
 
     assert await chat_service.abort_turn(user_id=ctx.user.id) is True
     assert runner.aborted_users == [ctx.user.id]

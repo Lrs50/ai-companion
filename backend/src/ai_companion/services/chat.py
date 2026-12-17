@@ -35,6 +35,7 @@ from ai_companion.domain.errors import DomainError, NotFoundError, ValidationErr
 from ai_companion.domain.memory import MemoryRepository
 from ai_companion.domain.triggers import TriggerRepository
 from ai_companion.services.actions import CompanionActionService
+from ai_companion.services.automations import AutomationService
 from ai_companion.services.chat_helpers import (
     ChatStreamEvent,
     ChatStreamEventType,
@@ -64,6 +65,7 @@ class ChatService:
         agent_runner: AgentRunner | None = None,
         web_searcher: WebSearcher | None = None,
         extension_service: ExtensionService | None = None,
+        automation_service: AutomationService | None = None,
         default_chat_model: str = "gemini-flash-latest",
         commit_fn: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
@@ -78,6 +80,7 @@ class ChatService:
         self._agent_runner = agent_runner
         self._web_searcher = web_searcher
         self._extension_service = extension_service
+        self._automation_service = automation_service
         self._default_chat_model = default_chat_model
 
     async def get_thread(self, *, user_id: str, thread_id: str) -> ChatThread:
@@ -363,6 +366,11 @@ class ChatService:
             if self._extension_service is not None
             else []
         )
+        extension_events = (
+            await self._extension_service.list_active_events_for_user(user_id=user.id)
+            if self._extension_service is not None
+            else []
+        )
         system_prompt = build_companion_system_prompt(
             companion=companion_profile,
             display_name=user.display_name,
@@ -372,6 +380,7 @@ class ChatService:
             surface=payload.surface,
             web_search_enabled=payload.web_search,
             extension_summaries=[(s.extension_id, s.summary) for s in extension_slices],
+            extension_events=extension_events,
         )
         history = [AgentHistoryItem(role=msg.role, content=msg.content) for msg in prior_messages]
         thinking_level = choose_thinking_level(
@@ -415,6 +424,7 @@ class ChatService:
                 web_searcher=self._web_searcher,
                 web_search_enabled=payload.web_search,
                 extension_service=self._extension_service,
+                automation_service=self._automation_service,
                 commit_fn=self._commit_fn,
             )
         tool_executor: ToolExecutor = (

@@ -15,6 +15,7 @@ from ai_companion.domain.extensions import (
     UserExtensionRowData,
 )
 from ai_companion.domain.sdk import (
+    ExtensionEvent,
     ExtensionRecord,
     HttpResponse,
     RecordInput,
@@ -250,6 +251,35 @@ class HostExtensionCompanionBridge:
             await self._on_mood_hint(fallback_mood, perch)
 
 
+class HostExtensionEventEmitter:
+    def __init__(
+        self,
+        *,
+        extension_id: str,
+        now_fn: Callable[[], datetime],
+        on_event: Callable[[ExtensionEvent], None] | None = None,
+    ) -> None:
+        self._extension_id = extension_id
+        self._now_fn = now_fn
+        self._on_event = on_event
+
+    async def emit(
+        self,
+        event_type: str,
+        payload: dict[str, object] | None = None,
+    ) -> None:
+        cleaned = event_type.strip()
+        if not cleaned or self._on_event is None:
+            return
+        event = ExtensionEvent(
+            extension_id=self._extension_id,
+            event_type=cleaned,
+            payload=dict(payload) if payload is not None else {},
+            occurred_at=self._now_fn(),
+        )
+        self._on_event(event)
+
+
 class HostExtensionContext:
     def __init__(
         self,
@@ -262,6 +292,7 @@ class HostExtensionContext:
         oauth_manager: OAuthManager,
         now_fn: Callable[[], datetime] | None = None,
         on_mood_hint: Callable[[CompanionMood, str | None], Awaitable[None]] | None = None,
+        on_event: Callable[[ExtensionEvent], None] | None = None,
     ) -> None:
         self._user_id = user_id
         self._extension_id = extension.manifest.id
@@ -289,6 +320,11 @@ class HostExtensionContext:
         self._companion = HostExtensionCompanionBridge(
             extension=extension,
             on_mood_hint=on_mood_hint,
+        )
+        self._events = HostExtensionEventEmitter(
+            extension_id=extension.manifest.id,
+            now_fn=self._now_fn,
+            on_event=on_event,
         )
 
     @property
@@ -323,6 +359,10 @@ class HostExtensionContext:
     def companion(self) -> HostExtensionCompanionBridge:
         return self._companion
 
+    @property
+    def events(self) -> HostExtensionEventEmitter:
+        return self._events
+
     def now(self) -> datetime:
         return self._now_fn()
 
@@ -346,6 +386,7 @@ class HostExtensionContextFactory:
         extension: LoadedExtension,
         user_row: UserExtensionRowData | None,
         now: datetime,
+        on_event: Callable[[ExtensionEvent], None] | None = None,
     ) -> HostExtensionContext:
         return HostExtensionContext(
             user_id=user_id,
@@ -355,4 +396,5 @@ class HostExtensionContextFactory:
             cipher=self._cipher,
             oauth_manager=self._oauth_manager,
             now_fn=lambda: now,
+            on_event=on_event,
         )

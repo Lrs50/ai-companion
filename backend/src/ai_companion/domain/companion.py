@@ -92,6 +92,7 @@ def build_companion_system_prompt(
     surface: Literal["speech_box", "chat_page"],
     web_search_enabled: bool,
     extension_summaries: list[tuple[str, str]] | None = None,
+    extension_events: list[tuple[str, list[str]]] | None = None,
 ) -> str:
     surface_guidance = (
         "The user is messaging from the compact Dashboard SpeechBox. "
@@ -141,6 +142,9 @@ def build_companion_system_prompt(
         "- When a connected extension tool can fulfill what the user asked (creating tabs, "
         "writing rows, updating records, etc.), use the tool directly instead of asking the "
         "user to do it manually.\n"
+        "- When the user asks for an automatic 'when X happens, do Y' workflow, create a real "
+        "rule with create_automation using an available event_source and event_type from the "
+        "Automation Events section below instead of only saving a passive memory note.\n"
         "- Before any destructive, irreversible, or overwriting action (such as deleting a tab, "
         "clearing data, or overwriting existing cells/formulas), clearly present what will "
         "change and wait for the user's explicit confirmation."
@@ -170,6 +174,12 @@ def build_companion_system_prompt(
         ]
         if ext_lines:
             sections.append("## Connected Extensions\n" + "\n\n".join(ext_lines))
+    if extension_events:
+        event_lines = [
+            f"- {ext_id}: {', '.join(events)}" for ext_id, events in extension_events if events
+        ]
+        if event_lines:
+            sections.append("## Automation Events\n" + "\n".join(event_lines))
     return "\n\n".join(part for part in sections if part)
 
 

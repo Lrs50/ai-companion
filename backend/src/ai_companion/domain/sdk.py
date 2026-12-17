@@ -97,6 +97,13 @@ class WorldStateSlice(BaseModel):
     metrics: dict[str, str | int | float | bool | None] = Field(default_factory=dict)
 
 
+class ExtensionEvent(BaseModel):
+    extension_id: str = Field(min_length=1, max_length=64)
+    event_type: str = Field(min_length=1, max_length=64)
+    payload: dict[str, object] = Field(default_factory=dict)
+    occurred_at: datetime
+
+
 @dataclass(frozen=True)
 class HttpResponse:
     status_code: int
@@ -198,6 +205,14 @@ class ExtensionCompanionBridge(Protocol):
     async def set_state(self, state_id: str, *, perch: str | None = None) -> None: ...
 
 
+class ExtensionEventEmitter(Protocol):
+    async def emit(
+        self,
+        event_type: str,
+        payload: dict[str, object] | None = None,
+    ) -> None: ...
+
+
 class ExtensionContext(Protocol):
     @property
     def user_id(self) -> str: ...
@@ -215,6 +230,8 @@ class ExtensionContext(Protocol):
     def oauth(self) -> ExtensionOAuthClient: ...
     @property
     def companion(self) -> ExtensionCompanionBridge: ...
+    @property
+    def events(self) -> ExtensionEventEmitter: ...
     def now(self) -> datetime: ...
 
 

@@ -605,7 +605,7 @@ async def test_chat_prewarm_abort_and_think_deeper_streaming(test_settings: Sett
         assert len(runner.prewarm_calls) == 1
         _, prewarm_model, prewarm_tools = runner.prewarm_calls[0]
         assert prewarm_model == "gemini-2.5-pro"
-        assert len(prewarm_tools) == 20
+        assert len(prewarm_tools) == 23
 
         abort_res = await client.post("/api/chat/abort")
         assert abort_res.status_code == 200
@@ -634,7 +634,7 @@ async def test_chat_prewarm_abort_and_think_deeper_streaming(test_settings: Sett
 
         assert len(runner.requests) == 1
         assert runner.requests[0].thinking_level == "medium"
-        assert len(runner.requests[0].tools) == 19
+        assert len(runner.requests[0].tools) == 22
         assert "web_search" not in {tool.name for tool in runner.requests[0].tools}
 
     assert runner.shutdown_called is True

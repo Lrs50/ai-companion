@@ -1,8 +1,10 @@
+import asyncio
 import logging
 from datetime import datetime, timedelta
 from typing import Literal
 
 from ai_companion.domain.agent import ToolExecutionResult
+from ai_companion.domain.automations import AutomationDispatcher
 from ai_companion.domain.errors import NotFoundError, ValidationError
 from ai_companion.domain.extensions import (
     ExtensionCatalogItem,
@@ -20,6 +22,8 @@ from ai_companion.domain.extensions import (
     WidgetActionResponse,
     WidgetDataResponse,
 )
+from ai_companion.domain.heartbeat import EventPublisher
+from ai_companion.domain.sdk import ExtensionEvent
 from ai_companion.services.extensions_helpers import (
     _is_payload_empty,
     _serialize_widget_payload,
@@ -42,12 +46,63 @@ class ExtensionService:
         cipher: SecretCipher,
         oauth: ExtensionOAuthPort,
         context_factory: ExtensionContextFactory,
+        event_publisher: EventPublisher | None = None,
+        automation_dispatcher: AutomationDispatcher | None = None,
     ) -> None:
         self._registry = registry
         self._repo = repo
         self._cipher = cipher
         self._oauth = oauth
         self._context_factory = context_factory
+        self._event_publisher = event_publisher
+        self._automation_dispatcher = automation_dispatcher
+        self._background_tasks: set[asyncio.Task[object]] = set()
+
+    def set_automation_dispatcher(self, dispatcher: AutomationDispatcher | None) -> None:
+        self._automation_dispatcher = dispatcher
+
+    def _schedule_automations(
+        self,
+        *,
+        user_id: str,
+        events: list[ExtensionEvent],
+    ) -> None:
+        if not events or self._automation_dispatcher is None:
+            return
+        dispatcher = self._automation_dispatcher
+
+        async def _run() -> None:
+            for emitted in events:
+                try:
+                    await dispatcher.dispatch_event(user_id=user_id, event=emitted)
+                except Exception:
+                    logger.exception(
+                        "Failed dispatching automation for %s.%s",
+                        emitted.extension_id,
+                        emitted.event_type,
+                    )
+
+        task: asyncio.Task[object] = asyncio.create_task(_run())
+        self._background_tasks.add(task)
+        task.add_done_callback(self._background_tasks.discard)
+
+    async def _publish_extension_updated(
+        self,
+        *,
+        user_id: str,
+        extension_id: str,
+        reason: str,
+    ) -> None:
+        if self._event_publisher is None:
+            return
+        try:
+            await self._event_publisher.publish(
+                user_id,
+                "extension_updated",
+                {"extension_id": extension_id, "reason": reason},
+            )
+        except Exception:
+            logger.exception("Failed to publish extension_updated for extension=%s", extension_id)
 
     def _require_extension(self, extension_id: str) -> LoadedExtension:
         ext = self._registry.get(extension_id)
@@ -258,11 +313,13 @@ class ExtensionService:
             enabled=True,
             updated_at=now,
         )
+        emitted_events: list[ExtensionEvent] = []
         ctx = self._context_factory.build(
             user_id=user_id,
             extension=ext,
             user_row=base_row,
             now=now,
+            on_event=emitted_events.append,
         )
         try:
             if ext.sync_handler is not None:
@@ -286,6 +343,12 @@ class ExtensionService:
                     }
                 )
             )
+            await self._publish_extension_updated(
+                user_id=user_id,
+                extension_id=extension_id,
+                reason="sync",
+            )
+            self._schedule_automations(user_id=user_id, events=emitted_events)
             return ExtensionSyncResult(
                 extension_id=extension_id,
                 sync_status=saved.sync_status,
@@ -435,17 +498,25 @@ class ExtensionService:
             )
 
         row = await self._repo.get_user_extension(user_id=user_id, extension_id=extension_id)
+        emitted_events: list[ExtensionEvent] = []
         ctx = self._context_factory.build(
             user_id=user_id,
             extension=ext,
             user_row=row,
             now=now,
+            on_event=emitted_events.append,
         )
         data = await handler(ctx, payload, now)
         try:
             await self._refresh_summary_slice(user_id=user_id, ext=ext, user_row=row, now=now)
         except Exception:
             logger.exception("Post-action summarize failed for extension=%s", extension_id)
+        await self._publish_extension_updated(
+            user_id=user_id,
+            extension_id=extension_id,
+            reason=f"action:{action_name}",
+        )
+        self._schedule_automations(user_id=user_id, events=emitted_events)
         return WidgetActionResponse(ok=True, data=data)
 
     async def list_active_tools_for_user(self, *, user_id: str) -> list[RegisteredExtensionTool]:
@@ -457,6 +528,19 @@ class ExtensionService:
                 tools.extend(ext.tools)
         return tools
 
+    async def list_active_events_for_user(
+        self,
+        *,
+        user_id: str,
+    ) -> list[tuple[str, list[str]]]:
+        rows = await self._repo.list_user_extensions(user_id=user_id)
+        enabled_ids = {row.extension_id for row in rows if row.enabled}
+        declared: list[tuple[str, list[str]]] = []
+        for ext in self._registry.list_extensions():
+            if ext.manifest.id in enabled_ids and ext.manifest.events:
+                declared.append((ext.manifest.id, list(ext.manifest.events)))
+        return declared
+
     async def execute_agent_tool(
         self,
         *,
@@ -464,6 +548,7 @@ class ExtensionService:
         tool_name: str,
         arguments: dict[str, object],
         now: datetime,
+        dispatch_automations: bool = True,
     ) -> tuple[str, ToolExecutionResult] | None:
         active_tools = await self.list_active_tools_for_user(user_id=user_id)
         match = next((tool for tool in active_tools if tool.schema.name == tool_name), None)
@@ -472,11 +557,13 @@ class ExtensionService:
 
         ext = self._require_extension(match.extension_id)
         row = await self._repo.get_user_extension(user_id=user_id, extension_id=ext.manifest.id)
+        emitted_events: list[ExtensionEvent] = []
         ctx = self._context_factory.build(
             user_id=user_id,
             extension=ext,
             user_row=row,
             now=now,
+            on_event=emitted_events.append if dispatch_automations else None,
         )
         try:
             result = await match.handler(ctx, **arguments)
@@ -490,6 +577,13 @@ class ExtensionService:
             else:
                 data = {"result": result}
                 summary = f"Completed {match.schema.label}."
+            await self._publish_extension_updated(
+                user_id=user_id,
+                extension_id=ext.manifest.id,
+                reason=f"tool:{tool_name}",
+            )
+            if dispatch_automations:
+                self._schedule_automations(user_id=user_id, events=emitted_events)
             return (ext.manifest.name, ToolExecutionResult(ok=True, summary=summary, data=data))
         except TypeError as exc:
             raise ValidationError(f"Invalid parameters for '{tool_name}': {exc}") from exc

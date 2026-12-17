@@ -1,7 +1,9 @@
 import base64
 import hashlib
 import json
+import re
 import secrets
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -15,6 +17,7 @@ from ai_companion.domain.companion import CompanionMood
 from ai_companion.domain.sdk import (
     AgentToolHandler,
     ExtensionContext,
+    ExtensionEvent,
     ExtensionRecord,
     RecordInput,
     SummarizeHandler,
@@ -127,6 +130,7 @@ class ExtensionManifest(BaseModel):
     data_capabilities: list[str] = Field(default_factory=list)
     widgets: list[WidgetDeclaration] = Field(default_factory=list)
     companion_states: list[CompanionStateDeclaration] = Field(default_factory=list)
+    events: list[str] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def _validate_prefixes(self) -> "ExtensionManifest":
@@ -141,6 +145,16 @@ class ExtensionManifest(BaseModel):
         for state_decl in self.companion_states:
             if not state_decl.id.startswith(f"{self.id}:"):
                 raise ValueError(f"Companion state '{state_decl.id}' must start with '{self.id}:'.")
+
+        seen_events: set[str] = set()
+        for event_name in self.events:
+            if not re.match(r"^[a-z][a-z0-9_]*$", event_name):
+                raise ValueError(
+                    f"Event '{event_name}' must be lowercase snake_case (e.g. 'task_completed')."
+                )
+            if event_name in seen_events:
+                raise ValueError(f"Duplicate event '{event_name}'.")
+            seen_events.add(event_name)
         return self
 
 
@@ -331,6 +345,7 @@ class ExtensionContextFactory(Protocol):
         extension: LoadedExtension,
         user_row: UserExtensionRowData | None,
         now: datetime,
+        on_event: Callable[[ExtensionEvent], None] | None = None,
     ) -> ExtensionContext: ...
 
 

@@ -11,6 +11,7 @@ from ai_companion.adapters.crypto import FernetSecretCipher
 from ai_companion.adapters.db.repositories import (
     SqlActionRepository,
     SqlAuthRepository,
+    SqlAutomationRepository,
     SqlChatRepository,
     SqlCompanionEventRepository,
     SqlDashboardRepository,
@@ -35,6 +36,7 @@ from ai_companion.domain.agent import AgentRunner, WebSearcher
 from ai_companion.domain.auth import User
 from ai_companion.services.actions import CompanionActionService
 from ai_companion.services.auth import AuthService
+from ai_companion.services.automations import AutomationService
 from ai_companion.services.chat import ChatService
 from ai_companion.services.dashboard import DashboardService
 from ai_companion.services.extensions import ExtensionService
@@ -93,12 +95,38 @@ def build_extension_service(deps: RuntimeDeps) -> ExtensionService:
         cipher=deps.secret_cipher,
         oauth_manager=deps.oauth_manager,
     )
-    return ExtensionService(
+    ext_service = ExtensionService(
         registry=deps.extension_registry,
         repo=ext_repo,
         cipher=deps.secret_cipher,
         oauth=deps.oauth_manager,
         context_factory=ctx_factory,
+        event_publisher=deps.event_broker,
+    )
+    automation_service = AutomationService(
+        repo=SqlAutomationRepository(deps.session_factory),
+        extension_service=ext_service,
+        agent_runner=deps.agent_runner,
+        default_model=deps.settings.default_chat_model,
+        companion_catalog=deps.companion_catalog,
+        event_publisher=deps.event_broker,
+    )
+    ext_service.set_automation_dispatcher(automation_service)
+    return ext_service
+
+
+def build_automation_service(
+    deps: RuntimeDeps,
+    ext_service: ExtensionService | None = None,
+) -> AutomationService:
+    target_ext_service = ext_service or build_extension_service(deps)
+    return AutomationService(
+        repo=SqlAutomationRepository(deps.session_factory),
+        extension_service=target_ext_service,
+        agent_runner=deps.agent_runner,
+        default_model=deps.settings.default_chat_model,
+        companion_catalog=deps.companion_catalog,
+        event_publisher=deps.event_broker,
     )
 
 
@@ -122,6 +150,7 @@ def build_chat_service(deps: RuntimeDeps, session: AsyncSession) -> ChatService:
         repo=SqlPreferencesRepository(session),
         companion_catalog=deps.companion_catalog,
     )
+    ext_service = build_extension_service(deps)
     return ChatService(
         repo=SqlChatRepository(session),
         dashboard_repo=dashboard_repo,
@@ -132,7 +161,8 @@ def build_chat_service(deps: RuntimeDeps, session: AsyncSession) -> ChatService:
         companion_catalog=deps.companion_catalog,
         agent_runner=deps.agent_runner,
         web_searcher=deps.web_searcher,
-        extension_service=build_extension_service(deps),
+        extension_service=ext_service,
+        automation_service=build_automation_service(deps, ext_service=ext_service),
         default_chat_model=deps.settings.default_chat_model,
         commit_fn=session.commit,
     )

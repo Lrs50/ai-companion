@@ -12,6 +12,7 @@ from ai_companion.domain.errors import DomainError, NotFoundError, ValidationErr
 from ai_companion.domain.memory import MemoryRepository
 from ai_companion.domain.triggers import TriggerRepository
 from ai_companion.services.actions import CompanionActionService
+from ai_companion.services.automations import AutomationService
 from ai_companion.services.extensions import ExtensionService
 from ai_companion.services.tool_schemas import get_core_tool_schemas
 
@@ -53,6 +54,9 @@ _TOOL_BADGE_LABELS: dict[str, str] = {
     "add_card_trigger": "Updated reminders",
     "update_card_trigger": "Updated reminders",
     "delete_card_trigger": "Updated reminders",
+    "list_automations": "Checked automations",
+    "create_automation": "Created an automation",
+    "delete_automation": "Removed an automation",
     "web_search": "Checked the web",
 }
 
@@ -73,6 +77,7 @@ class CompanionToolExecutor:
         web_searcher: WebSearcher | None = None,
         web_search_enabled: bool = True,
         extension_service: ExtensionService | None = None,
+        automation_service: AutomationService | None = None,
         commit_fn: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         self._user_id = user_id
@@ -85,6 +90,7 @@ class CompanionToolExecutor:
         self._web_searcher = web_searcher
         self._web_search_enabled = web_search_enabled
         self._extension_service = extension_service
+        self._automation_service = automation_service
         self._commit_fn = commit_fn
 
         self.created_actions: list[CompanionAction] = []
@@ -207,6 +213,45 @@ class CompanionToolExecutor:
                 summary=f"Companion mood set to {mood}.",
                 data={"mood": mood, "perch": self.latest_perch},
             )
+
+        if tool_name == "list_automations":
+            if self._automation_service is None:
+                return ToolExecutionResult(ok=False, summary="Automations are unavailable.")
+            rules = await self._automation_service.list_rules(user_id=self._user_id)
+            self._record_badge(tool_name)
+            return ToolExecutionResult(
+                ok=True,
+                summary=f"Found {len(rules)} automation rule(s).",
+                data={"automations": [rule.model_dump(mode="json") for rule in rules]},
+            )
+
+        if tool_name == "create_automation":
+            if self._automation_service is None:
+                return ToolExecutionResult(ok=False, summary="Automations are unavailable.")
+            rule = await self._automation_service.create_rule(
+                user_id=self._user_id,
+                name=str(arguments.get("name") or ""),
+                event_source=str(arguments.get("event_source") or ""),
+                event_type=str(arguments.get("event_type") or ""),
+                instruction=str(arguments.get("instruction") or ""),
+                now=self._now,
+            )
+            self._record_badge(tool_name)
+            return ToolExecutionResult(
+                ok=True,
+                summary=(
+                    f'Created automation "{rule.name}" (on {rule.event_source}.{rule.event_type}).'
+                ),
+                data={"automation": rule.model_dump(mode="json")},
+            )
+
+        if tool_name == "delete_automation":
+            if self._automation_service is None:
+                return ToolExecutionResult(ok=False, summary="Automations are unavailable.")
+            rule_id = str(arguments.get("automation_id") or "").strip()
+            await self._automation_service.delete_rule(user_id=self._user_id, rule_id=rule_id)
+            self._record_badge(tool_name)
+            return ToolExecutionResult(ok=True, summary="Deleted automation rule.")
 
         if tool_name == "web_search":
             if not self._web_search_enabled or self._web_searcher is None:

@@ -204,8 +204,8 @@ def test_get_core_tool_schemas_respects_web_search_flag() -> None:
     with_web = get_core_tool_schemas(web_search_enabled=True)
     without_web = get_core_tool_schemas(web_search_enabled=False)
 
-    assert len(with_web) == 20
-    assert len(without_web) == 19
+    assert len(with_web) == 23
+    assert len(without_web) == 22
     assert "web_search" in {tool.name for tool in with_web}
     assert "web_search" not in {tool.name for tool in without_web}
 
