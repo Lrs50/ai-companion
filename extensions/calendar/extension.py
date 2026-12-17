@@ -1,6 +1,6 @@
+import uuid
 from datetime import UTC, datetime, timedelta
 from urllib.parse import quote
-import uuid
 
 from ai_companion.domain.sdk import (
     ExtensionContext,
@@ -103,9 +103,7 @@ async def sync_calendar(ctx: ExtensionContext, now: datetime) -> None:
             continue
         all_day = "dateTime" not in start_obj
         raw_end = (
-            (end_obj.get("dateTime") or end_obj.get("date"))
-            if isinstance(end_obj, dict)
-            else None
+            (end_obj.get("dateTime") or end_obj.get("date")) if isinstance(end_obj, dict) else None
         )
         records.append(
             RecordInput(
@@ -290,9 +288,7 @@ async def _create_event_impl(
                 source = "google"
 
     start_str = start_dt.strftime("%Y-%m-%d") if all_day else start_dt.isoformat()
-    end_str = (
-        (start_dt + timedelta(days=1)).strftime("%Y-%m-%d") if all_day else end_dt.isoformat()
-    )
+    end_str = (start_dt + timedelta(days=1)).strftime("%Y-%m-%d") if all_day else end_dt.isoformat()
     payload: dict[str, object] = {
         "title": cleaned_title,
         "start": start_str,

@@ -82,7 +82,8 @@ async def sync_youtube(ctx: ExtensionContext, now: datetime) -> None:
         channel = str(
             snippet.get("videoOwnerChannelTitle") or snippet.get("channelTitle") or "YouTube"
         )
-        published = snippet.get("publishedAt") if isinstance(snippet.get("publishedAt"), str) else None
+        raw_published = snippet.get("publishedAt")
+        published = raw_published if isinstance(raw_published, str) else None
         records.append(
             RecordInput(
                 record_type="video",

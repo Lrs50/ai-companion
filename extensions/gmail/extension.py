@@ -281,11 +281,8 @@ async def search_emails(
         if not isinstance(detail, dict):
             continue
         payload = detail.get("payload")
-        header_list = (
-            payload.get("headers")
-            if isinstance(payload, dict) and isinstance(payload.get("headers"), list)
-            else []
-        )
+        raw_headers = payload.get("headers") if isinstance(payload, dict) else None
+        header_list: list[object] = raw_headers if isinstance(raw_headers, list) else []
         results.append(
             {
                 "id": msg_id,
@@ -321,11 +318,8 @@ async def read_email(ctx: ExtensionContext, message_id: str) -> dict[str, object
     if not isinstance(detail, dict):
         return {"summary": "Unexpected response from Gmail."}
     payload = detail.get("payload")
-    header_list = (
-        payload.get("headers")
-        if isinstance(payload, dict) and isinstance(payload.get("headers"), list)
-        else []
-    )
+    raw_headers = payload.get("headers") if isinstance(payload, dict) else None
+    header_list: list[object] = raw_headers if isinstance(raw_headers, list) else []
     body_text = _decode_body_part(payload) if isinstance(payload, dict) else ""
     subject = _header_value(header_list, "Subject") or "(No subject)"
     sender = _short_sender(_header_value(header_list, "From"))

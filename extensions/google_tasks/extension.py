@@ -1,6 +1,6 @@
+import uuid
 from datetime import UTC, datetime
 from urllib.parse import quote
-import uuid
 
 from ai_companion.domain.sdk import (
     ExtensionContext,

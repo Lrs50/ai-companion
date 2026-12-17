@@ -165,7 +165,9 @@ async def search_drive_files(
         DRIVE_API,
         headers={"Authorization": f"Bearer {token}"},
         params={
-            "q": f"trashed = false and (name contains '{escaped}' or fullText contains '{escaped}')",
+            "q": (
+                f"trashed = false and (name contains '{escaped}' or fullText contains '{escaped}')"
+            ),
             "orderBy": "modifiedTime desc",
             "pageSize": str(clamped),
             "fields": "files(id,name,mimeType,modifiedTime,webViewLink)",
@@ -205,7 +207,9 @@ async def read_google_doc(ctx: ExtensionContext, file_id: str) -> dict[str, obje
         params={"fields": "id,name,mimeType"},
     )
     if meta_res.status_code >= 400:
-        return {"summary": f"Could not inspect Drive file '{file_id}' (HTTP {meta_res.status_code})."}
+        return {
+            "summary": (f"Could not inspect Drive file '{file_id}' (HTTP {meta_res.status_code}).")
+        }
 
     meta = meta_res.json()
     if not isinstance(meta, dict):
@@ -213,11 +217,7 @@ async def read_google_doc(ctx: ExtensionContext, file_id: str) -> dict[str, obje
 
     mime = str(meta.get("mimeType") or "")
     name = str(meta.get("name") or file_id)
-    export_mime = (
-        "text/csv"
-        if mime == "application/vnd.google-apps.spreadsheet"
-        else "text/plain"
-    )
+    export_mime = "text/csv" if mime == "application/vnd.google-apps.spreadsheet" else "text/plain"
     if mime.startswith("application/vnd.google-apps."):
         text_res = await ctx.http.get(
             f"{DRIVE_API}/{encoded_id}/export",
