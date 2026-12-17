@@ -1,6 +1,7 @@
 import json
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
+from typing import Literal
 
 import httpx
 
@@ -128,6 +129,15 @@ class HostExtensionRecordStore:
             synced_at=self._now_fn(),
         )
 
+    async def replace_type(self, record_type: str, records: list[RecordInput]) -> int:
+        return await self._repo.replace_records_by_type(
+            user_id=self._user_id,
+            extension_id=self._extension_id,
+            record_type=record_type,
+            records=records,
+            synced_at=self._now_fn(),
+        )
+
     async def delete(self, external_id: str) -> bool:
         return await self._repo.delete_record(
             user_id=self._user_id,
@@ -142,6 +152,7 @@ class HostExtensionRecordStore:
         since: datetime | None = None,
         until: datetime | None = None,
         limit: int = 50,
+        order: Literal["asc", "desc"] = "asc",
     ) -> list[ExtensionRecord]:
         return await self._repo.query_records(
             user_id=self._user_id,
@@ -150,6 +161,7 @@ class HostExtensionRecordStore:
             since=since,
             until=until,
             limit=limit,
+            order=order,
         )
 
 

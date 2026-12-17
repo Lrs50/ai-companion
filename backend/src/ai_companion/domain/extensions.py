@@ -378,6 +378,16 @@ class ExtensionRepository(Protocol):
         synced_at: datetime,
     ) -> int: ...
 
+    async def replace_records_by_type(
+        self,
+        *,
+        user_id: str,
+        extension_id: str,
+        record_type: str,
+        records: list[RecordInput],
+        synced_at: datetime,
+    ) -> int: ...
+
     async def delete_record(
         self,
         *,
@@ -395,6 +405,7 @@ class ExtensionRepository(Protocol):
         since: datetime | None = None,
         until: datetime | None = None,
         limit: int = 50,
+        order: Literal["asc", "desc"] = "asc",
     ) -> list[ExtensionRecord]: ...
 
     async def upsert_world_state_slice(

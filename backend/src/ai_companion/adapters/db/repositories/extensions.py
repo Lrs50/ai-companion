@@ -258,6 +258,61 @@ class SqlExtensionRepository:
             await session.commit()
             return len(records)
 
+    async def replace_records_by_type(
+        self,
+        *,
+        user_id: str,
+        extension_id: str,
+        record_type: str,
+        records: list[RecordInput],
+        synced_at: datetime,
+    ) -> int:
+        synced_utc = _ensure_utc_required(synced_at)
+        keep_ids = {r.external_id for r in records}
+        async with self._session_factory() as session:
+            delete_stmt = delete(ExtensionRecordRow).where(
+                ExtensionRecordRow.user_id == user_id,
+                ExtensionRecordRow.extension_id == extension_id,
+                ExtensionRecordRow.record_type == record_type,
+            )
+            if keep_ids:
+                delete_stmt = delete_stmt.where(ExtensionRecordRow.external_id.notin_(keep_ids))
+            await session.execute(delete_stmt)
+
+            if records:
+                existing_result = await session.execute(
+                    select(ExtensionRecordRow).where(
+                        ExtensionRecordRow.user_id == user_id,
+                        ExtensionRecordRow.extension_id == extension_id,
+                        ExtensionRecordRow.external_id.in_(keep_ids),
+                    )
+                )
+                existing_map = {row.external_id: row for row in existing_result.scalars().all()}
+                for record in records:
+                    payload_str = json.dumps(record.payload)
+                    occurred_utc = _ensure_utc_required(record.occurred_at)
+                    existing = existing_map.get(record.external_id)
+                    if existing is None:
+                        new_row = ExtensionRecordRow(
+                            id=str(uuid.uuid4()),
+                            user_id=user_id,
+                            extension_id=extension_id,
+                            record_type=record_type,
+                            external_id=record.external_id,
+                            occurred_at=occurred_utc,
+                            payload_json=payload_str,
+                            synced_at=synced_utc,
+                        )
+                        session.add(new_row)
+                        existing_map[record.external_id] = new_row
+                    else:
+                        existing.record_type = record_type
+                        existing.occurred_at = occurred_utc
+                        existing.payload_json = payload_str
+                        existing.synced_at = synced_utc
+            await session.commit()
+            return len(records)
+
     async def delete_record(
         self,
         *,
@@ -285,6 +340,7 @@ class SqlExtensionRepository:
         since: datetime | None = None,
         until: datetime | None = None,
         limit: int = 50,
+        order: Literal["asc", "desc"] = "asc",
     ) -> list[ExtensionRecord]:
         clamped_limit = max(1, min(limit, 500))
         stmt = select(ExtensionRecordRow).where(
@@ -297,7 +353,12 @@ class SqlExtensionRepository:
             stmt = stmt.where(ExtensionRecordRow.occurred_at >= _ensure_utc_required(since))
         if until is not None:
             stmt = stmt.where(ExtensionRecordRow.occurred_at <= _ensure_utc_required(until))
-        stmt = stmt.order_by(ExtensionRecordRow.occurred_at.asc()).limit(clamped_limit)
+        order_col = (
+            ExtensionRecordRow.occurred_at.desc()
+            if order == "desc"
+            else ExtensionRecordRow.occurred_at.asc()
+        )
+        stmt = stmt.order_by(order_col).limit(clamped_limit)
 
         async with self._session_factory() as session:
             result = await session.execute(stmt)

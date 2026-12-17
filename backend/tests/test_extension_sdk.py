@@ -551,3 +551,113 @@ async def test_sqlite_wal_handles_concurrent_world_state_slice_writes(tmp_path: 
     )
     assert len(results) == 10
     await engine.dispose()
+
+
+@pytest.mark.asyncio
+async def test_query_records_order_desc_and_replace_records_by_type(tmp_path: Path) -> None:
+    db_file = (tmp_path / "sync_order.db").as_posix()
+    engine, session_factory = create_engine_and_sessionmaker(f"sqlite+aiosqlite:///{db_file}")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    now = datetime(2026, 12, 17, 9, 0, tzinfo=UTC)
+    async with session_factory() as session:
+        session.add(
+            UserRow(
+                id="u-sync",
+                email="sync@example.com",
+                display_name="Sync User",
+                password_hash="hash",
+                created_at=now,
+            )
+        )
+        await session.commit()
+
+    repo = SqlExtensionRepository(session_factory)
+    batch = [
+        RecordInput(
+            record_type="email",
+            external_id=f"msg-{idx}",
+            occurred_at=now + timedelta(minutes=idx),
+            payload={"subject": f"Mail {idx}"},
+        )
+        for idx in range(25)
+    ]
+    batch.append(
+        RecordInput(
+            record_type="other",
+            external_id="keep-me",
+            occurred_at=now,
+            payload={"label": "Other"},
+        )
+    )
+    await repo.upsert_records(
+        user_id="u-sync",
+        extension_id="gmail",
+        records=batch,
+        synced_at=now,
+    )
+
+    newest = await repo.query_records(
+        user_id="u-sync",
+        extension_id="gmail",
+        record_type="email",
+        limit=5,
+        order="desc",
+    )
+    assert [r.external_id for r in newest] == ["msg-24", "msg-23", "msg-22", "msg-21", "msg-20"]
+
+    await repo.replace_records_by_type(
+        user_id="u-sync",
+        extension_id="gmail",
+        record_type="email",
+        records=[
+            RecordInput(
+                record_type="email",
+                external_id="msg-24",
+                occurred_at=now + timedelta(minutes=24),
+                payload={"subject": "Mail 24 (read)"},
+            ),
+            RecordInput(
+                record_type="email",
+                external_id="msg-25",
+                occurred_at=now + timedelta(minutes=25),
+                payload={"subject": "Mail 25"},
+            ),
+        ],
+        synced_at=now + timedelta(minutes=30),
+    )
+
+    after_replace = await repo.query_records(
+        user_id="u-sync",
+        extension_id="gmail",
+        record_type="email",
+        limit=50,
+        order="desc",
+    )
+    assert [r.external_id for r in after_replace] == ["msg-25", "msg-24"]
+    assert after_replace[1].payload["subject"] == "Mail 24 (read)"
+
+    other_rows = await repo.query_records(
+        user_id="u-sync",
+        extension_id="gmail",
+        record_type="other",
+    )
+    assert [r.external_id for r in other_rows] == ["keep-me"]
+
+    await repo.replace_records_by_type(
+        user_id="u-sync",
+        extension_id="gmail",
+        record_type="email",
+        records=[],
+        synced_at=now + timedelta(minutes=35),
+    )
+    assert (
+        await repo.query_records(
+            user_id="u-sync",
+            extension_id="gmail",
+            record_type="email",
+        )
+        == []
+    )
+    await engine.dispose()
