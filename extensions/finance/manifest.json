@@ -33,7 +33,8 @@
   "data_capabilities": [
     "transaction",
     "sheet_profile",
-    "custom_section"
+    "custom_section",
+    "dated_log"
   ],
   "widgets": [
     {
