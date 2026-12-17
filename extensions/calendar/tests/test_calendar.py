@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
@@ -5,6 +6,7 @@ from httpx import ASGITransport, AsyncClient
 
 from ai_companion.adapters.settings import REPO_ROOT, Settings
 from ai_companion.entrypoints.api import create_app
+from ai_companion.entrypoints.deps import build_extension_service, get_runtime_deps
 
 
 @pytest.mark.asyncio
@@ -108,3 +110,71 @@ async def test_calendar_extension_local_workflow(tmp_path: Path) -> None:
         )
         assert c1.status_code == 201 and c1.json()["extension_id"] == "calendar"
         assert c2.status_code == 201 and c2.json()["extension_id"] == "calendar"
+
+
+@pytest.mark.asyncio
+async def test_calendar_delete_tool_requires_confirmation(tmp_path: Path) -> None:
+    db_file = (tmp_path / "cal_del.db").as_posix()
+    settings = Settings(
+        database_url=f"sqlite+aiosqlite:///{db_file}",
+        extensions_root_dir=(REPO_ROOT / "extensions").as_posix(),
+        encryption_key_file=(tmp_path / ".key").as_posix(),
+        gemini_key="",
+        gemini_api_key="",
+    )
+    app = create_app(settings, enable_scheduler=False)
+
+    async with (
+        app.router.lifespan_context(app),
+        AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client,
+    ):
+        reg = await client.post(
+            "/api/auth/register",
+            json={
+                "email": "cal2@example.com",
+                "display_name": "Cal User",
+                "password": "password1234",
+            },
+        )
+        assert reg.status_code == 201
+        user_id = reg.json()["user"]["id"]
+
+        cfg_res = await client.put(
+            "/api/extensions/calendar/config",
+            json={"enabled": True},
+        )
+        assert cfg_res.status_code == 200
+
+        create_res = await client.post(
+            "/api/extensions/calendar/actions/create_event",
+            json={"payload": {"title": "Dentist", "date": "2026-12-20", "time": "10:00"}},
+        )
+        assert create_res.status_code == 200
+        event_id = create_res.json()["data"]["id"]
+
+        deps = app.dependency_overrides[get_runtime_deps]()
+        ext_service = build_extension_service(deps)
+        now = datetime.now(UTC)
+        preview_tuple = await ext_service.execute_agent_tool(
+            user_id=user_id,
+            tool_name="ext_calendar_delete_calendar_event",
+            arguments={"event_id": event_id},
+            now=now,
+        )
+        assert preview_tuple is not None
+        _, preview_res = preview_tuple
+        assert preview_res.ok is True
+        assert preview_res.data["needs_confirmation"] is True
+        preview_obj = preview_res.data["preview"]
+        assert isinstance(preview_obj, dict) and preview_obj["title"] == "Dentist"
+
+        confirmed_tuple = await ext_service.execute_agent_tool(
+            user_id=user_id,
+            tool_name="ext_calendar_delete_calendar_event",
+            arguments={"event_id": event_id, "confirmed": True},
+            now=now,
+        )
+        assert confirmed_tuple is not None
+        _, confirmed_res = confirmed_tuple
+        assert confirmed_res.ok is True
+        assert confirmed_res.data["deleted"] is True

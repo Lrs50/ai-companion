@@ -415,14 +415,52 @@ async def create_calendar_event(
 async def delete_calendar_event(
     ctx: ExtensionContext,
     event_id: str,
+    confirmed: bool = False,
 ) -> dict[str, object]:
-    """Delete a calendar event by its ID."""
-    deleted = await ctx.records.delete(event_id.strip())
+    """Delete a calendar event by its ID. Requires confirmed=True after showing the preview."""
+    clean_id = event_id.strip()
+    if not clean_id:
+        raise ValueError("Event id is required.")
+
+    rows = await ctx.records.query(record_type="event", limit=200)
+    match = next((row for row in rows if row.external_id == clean_id), None)
+    if match is None:
+        return {
+            "summary": f"No calendar event found with ID '{clean_id}'.",
+            "deleted": False,
+        }
+
+    preview = _extract_event_dict(
+        external_id=match.external_id,
+        occurred_at=match.occurred_at,
+        payload=match.payload,
+    )
+    if not confirmed:
+        return {
+            "needs_confirmation": True,
+            "summary": (
+                f"Confirmation required before deleting '{preview['title']}' "
+                f"on {preview['date']}. Ask the user to confirm, then retry with confirmed=True."
+            ),
+            "preview": preview,
+        }
+
+    source = str(match.payload.get("source", "local")).strip()
+    token = await ctx.oauth.access_token()
+    if token is not None and source == "google":
+        cal_id = quote(_calendar_id(ctx), safe="")
+        encoded_id = quote(clean_id, safe="")
+        await ctx.http.delete(
+            f"{GOOGLE_CALENDAR_API}/{cal_id}/events/{encoded_id}",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+
+    deleted = await ctx.records.delete(clean_id)
     return {
         "summary": (
-            f"Removed calendar event '{event_id}'."
+            f"Removed calendar event '{preview['title']}'."
             if deleted
-            else f"No calendar event found with ID '{event_id}'."
+            else f"No calendar event found with ID '{clean_id}'."
         ),
         "deleted": deleted,
     }
