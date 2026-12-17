@@ -6,7 +6,7 @@
 - `backend/src/ai_companion/adapters/` — External integrations (SQLAlchemy DB, Pi RPC, MCP, HTTP, crypto). Depends only on `domain/`.
 - `backend/src/ai_companion/entrypoints/` — Thin delivery shells (FastAPI routes, SSE/WS, scheduler, CLI) and wiring.
 - `companion/<name>/` — Self-contained companion packs (`manifest.json`, `personality.md`, `assets/`), discovered and served by the backend via `/api/companions`.
-- `extensions/<name>/` — Self-contained vertical slices (`manifest.json`, `extension.py`, `assets/`, optional `frontend/`). Backend extension code may import only `ai_companion.domain`.
+- `extensions/<name>/` — Self-contained vertical slices (`manifest.json`, `extension.py`, `assets/`, `tests/`, optional `frontend/`). Backend extension code may import only `ai_companion.domain`.
 - `frontend/` — Vite + React + TypeScript (`npm`) UI. Talks to `backend/` only via its API.
 - `docs/` — Project specs (`design.md`, `architecture.md`, `ideas.md`).
 - `target/` — Gitignored local data, DBs, and scratch files. Never commit `target/` or `.env`.
@@ -31,5 +31,5 @@
 
 ## 5. Git & Commits
 - Work on `master` by default; do not create branches or run `git commit` unless explicitly asked or agreed by the user.
-- At the end of each task, group related changes into logical commits and provide exact `git add <files>` and short, direct Conventional Commit (`feat:`, `fix:`, `docs:`, `chore:`, `refactor:`, `test:`) `git commit -m "..."` commands for the user to run.
-- Keep commits atomic by vertical slice: never bundle separate extensions or unrelated features into one commit or one shared batch test file (give each extension its own dedicated test file and commit).
+- At the end of each task, group related changes into logical commits and provide exact `git add <files>` and short, direct Conventional Commit (`feat:`, `fix:`, `docs:`, `chore:`, `refactor:`, `test:`) `git commit -m "..."` commands for the user to run. Present all suggested commit commands together in one single copiable code block.
+- Keep commits atomic by vertical slice: never bundle separate extensions or unrelated features into one commit or one shared batch test file (keep each extension's tests inside `extensions/<id>/tests/` and commit each extension separately).

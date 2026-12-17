@@ -18,8 +18,11 @@ extensions/<id>/
   manifest.json        # id MUST match folder name
   extension.py         # Decorator hooks only
   assets/icon.png      # 64×64 crisp pixel art (16×16 scaled 4×, integer only)
+  tests/test_<id>.py   # Extension unit/API tests (self-contained in extension folder)
   frontend/index.tsx   # OPTIONAL — only when a widget uses renderer: "custom"
 ```
+
+- **Minimal extension contract** (enforced by `loader.py` and `test_extension_sdk.py`): every extension MUST provide `manifest.json`, `assets/icon.png`, `@sync`, `@summarize`, `@widget` handlers for every declared widget, and `tests/test_<id>.py`. The host exposes uniform routes (`/sync`, `/widgets/{id}/data`, `/actions/{name}`, `/assets/{path}`, `/oauth/*`) automatically.
 
 - Prefix every widget ID with `<id>.` (e.g., `gmail.inbox`) and every companion
   state with `<id>:` plus a valid core fallback mood (e.g., `"fallback": "alert"`).
@@ -40,7 +43,36 @@ extensions/<id>/
 - Keep `WorldStateSlice` summaries concise (~100–200 tokens); expose deeper
   drill-downs and safe writes via `@agent_tool`.
 
-## 3. Frontend & Built-In Renderers
+## 3. Design Principles: Config, Widgets & AI-Native Reuse
+
+- **Separate configuration from workspace UI:** One-time setup (auth, resource links,
+  credentials, preferences) belongs in `manifest.json` `config_fields` and OAuth—never
+  as a form inside a dashboard widget. Widgets exist strictly for glanceable insight or
+  recurring daily actions.
+- **Keep every widget distinct and scannable:** Each widget should serve one clear role
+  without duplicating sibling widgets. Prefer compact view/filter controls inside a single
+  widget over multiplying similar cards, keep header labels concise so titles do not
+  truncate, and render an honest empty state instead of placeholder values before data is
+  connected.
+- **Discovery-first blueprint—investigate once, reuse until drift:** When integrating with
+  variable or human-authored sources (sheets, notes, boards, folders), never hardcode
+  user-language labels or force users to reformat their source:
+  1. **Investigate once:** Let the companion inspect the whole source (values, formulas/links,
+     tabs/structure) via `@agent_tool` and save a lightweight **Blueprint** covering what
+     exists, how sections connect (raw inputs vs. derived/read-only), and how to interact
+     safely, alongside a structure fingerprint in `ctx.records`.
+  2. **Progressive binding (3 tiers):** Define a **bare minimum** (the smallest useful slice
+     so widgets always work and degrade cleanly when optional data is absent), **optional
+     enrichments** that light up automatically when present, and an **unmapped/custom lane**
+     so important user-specific sections aren't discarded (synced to `WorldStateSlice` and
+     an optional highlights surface).
+  3. **Deterministic runtime:** Run `@sync`, `@summarize`, widgets, and safe writes from the
+     saved Blueprint with zero LLM cost; on structural drift, pause blind writes and surface
+     a one-click path for the companion to re-investigate.
+  4. **Natural interaction:** Use `askCompanion(prompt)` inline in custom widgets whenever
+     plain-text input or clarifying follow-ups beat a rigid multi-field form.
+
+## 4. Frontend & Built-In Renderers
 
 - **Declarative first:** Use built-in renderers (`kpi`, `chart`, `breakdown`, `list`)
   whenever possible. Use `ListItem.href` for clickable external links instead of
@@ -53,10 +85,10 @@ extensions/<id>/
     `frontend/src/design/tokens.css`—always restart Vite if a new extension adds
     previously unseen utility classes and verify rendered geometry in the browser.
 
-## 4. Per-Extension Testing & Atomic Commits
+## 5. Per-Extension Testing & Atomic Commits
 
-- Create one dedicated test file per extension: `backend/tests/test_<id>_extension.py`
-  (never bundle multiple extensions into one batch test file).
-- Run `just verify` (AST guard, manifest contract test, mypy, pytest, ESLint, Vite build)
+- Keep every extension's tests inside `extensions/<id>/tests/test_<id>.py`
+  (never place extension tests in `backend/tests/` or bundle multiple extensions into one shared test file).
+- Run `just verify` (AST guard, minimal contract test, ruff, mypy across `backend/` and `extensions/`, pytest, ESLint, Vite build)
   and visually inspect new widgets in the live browser.
-- Give each extension its own atomic commit (`extensions/<id>` + `backend/tests/test_<id>_extension.py`).
+- Give each extension its own atomic commit (`extensions/<id>`).
