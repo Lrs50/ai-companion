@@ -45,8 +45,12 @@ export function ChartRenderer({ data }: { data: ChartWidgetPayload }) {
         {activeIdx !== null && (
           <div
             role="tooltip"
-            style={{ left: `${activePct}%`, transform: "translateX(-50%)" }}
-            className="pointer-events-none absolute top-1.5 z-10 rounded-[4px] border border-border-strong bg-surface px-2 py-1 shadow-lg whitespace-nowrap"
+            style={{
+              left: `${activePct}%`,
+              transform: "translateX(-50%)",
+              boxShadow: "var(--elevation-overlay)",
+            }}
+            className="pointer-events-none absolute top-1.5 z-10 rounded-[4px] border border-border-strong bg-surface px-2 py-1 whitespace-nowrap"
           >
             <div className="text-[10px] font-semibold text-ink-primary mb-0.5">
               {labels[activeIdx]}

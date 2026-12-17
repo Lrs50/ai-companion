@@ -225,7 +225,7 @@ export function SettingsModal({
               value={Math.floor(effectiveMinutes)}
               onChange={(e) => onChangePreviewMinutes(Number(e.target.value))}
               aria-label="Preview time of day"
-              className="w-full accent-[#E8A849] cursor-pointer"
+              className="w-full accent-[var(--color-accent-primary)] cursor-pointer"
             />
           </label>
 

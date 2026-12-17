@@ -1,38 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  type CardConfig,
-  type CardLayoutItem,
-  type CardTrigger,
   type CompanionNudgePayload,
-  createCard,
-  createSpace,
-  type DashboardCard,
-  type DashboardSpace,
-  deleteCard,
-  deleteSpace,
   type EventOutcome,
-  type ExtensionCatalogItem,
-  fetchAllTriggers,
-  fetchCards,
   fetchCompanionManifest,
-  fetchExtensions,
   fetchMe,
-  fetchMemories,
   fetchPreferences,
-  fetchSpaces,
   logoutUser,
-  renameSpace,
   runHeartbeatCheck,
-  saveMemory,
-  saveSpaceLayout,
   type SendChatOptions,
   submitEventFeedback,
-  syncAllExtensions,
-  updateCard,
   updatePreferences,
   type UpdatePreferencesInput,
   type User,
-  type UserMemory,
   type UserPreferences,
 } from "./api";
 import { AuthScreen } from "./features/auth/AuthScreen";
@@ -45,6 +24,8 @@ import { CardCatalogDrawer } from "./features/dashboard/CardCatalogDrawer";
 import { DashboardGrid } from "./features/dashboard/DashboardGrid";
 import { SettingsModal } from "./features/dashboard/SettingsModal";
 import { TopBar } from "./features/dashboard/TopBar";
+import { useWorkspaceState } from "./features/dashboard/useWorkspaceState";
+import { ExtensionsPage } from "./features/extensions/ExtensionsPage";
 import { NudgeToast } from "./features/notifications/NudgeToast";
 import { getSkyPhase, getSkyPhaseVisual } from "./features/skyline/celestial";
 import { LivingSkyline } from "./features/skyline/LivingSkyline";
@@ -58,12 +39,17 @@ function readBrowserNotificationsPref(): boolean {
   return window.localStorage.getItem(BROWSER_NOTIFICATIONS_KEY) === "1";
 }
 
-type AppView = "dashboard" | "chat";
+type AppView = "dashboard" | "chat" | "extensions";
 type DashboardChatMode = "closed" | "bubble" | "drawer";
 
 function getInitialView(): AppView {
-  if (typeof window !== "undefined" && window.location.hash === "#chat") {
-    return "chat";
+  if (typeof window !== "undefined") {
+    if (window.location.hash === "#chat") {
+      return "chat";
+    }
+    if (window.location.hash === "#extensions") {
+      return "extensions";
+    }
   }
   return "dashboard";
 }
@@ -73,27 +59,6 @@ function getCurrentMinutesOfDay(): number {
   return now.getHours() * 60 + now.getMinutes();
 }
 
-function findNextCardPosition(
-  existingCards: DashboardCard[],
-  w: number,
-  h: number,
-): { x: number; y: number } {
-  const overlaps = (x: number, y: number) =>
-    existingCards.some(
-      (c) => x < c.x + c.w && x + w > c.x && y < c.y + c.h && y + h > c.y,
-    );
-
-  for (let y = 0; y < 60; y += 1) {
-    for (let x = 0; x <= 12 - w; x += 1) {
-      if (!overlaps(x, y)) {
-        return { x, y };
-      }
-    }
-  }
-  const maxY = existingCards.reduce((acc, c) => Math.max(acc, c.y + c.h), 0);
-  return { x: 0, y: maxY };
-}
-
 export function App() {
   const [authChecking, setAuthChecking] = useState(true);
   const [user, setUser] = useState<User | null>(null);
@@ -101,14 +66,7 @@ export function App() {
 
   const [manifest, setManifest] = useState<CompanionManifest | null>(null);
   const [preferences, setPreferences] = useState<UserPreferences | null>(null);
-  const [spaces, setSpaces] = useState<DashboardSpace[]>([]);
-  const [activeSpaceId, setActiveSpaceId] = useState<string | null>(null);
-  const [cards, setCards] = useState<DashboardCard[]>([]);
-  const [memories, setMemories] = useState<UserMemory[]>([]);
-  const [triggers, setTriggers] = useState<CardTrigger[]>([]);
-  const [extensions, setExtensions] = useState<ExtensionCatalogItem[]>([]);
-  const [extensionRefreshVersion, setExtensionRefreshVersion] = useState(0);
-  const [syncingAllExtensions, setSyncingAllExtensions] = useState(false);
+  const [selectedExtensionId, setSelectedExtensionId] = useState<string | null>(null);
   const [oauthNotice, setOAuthNotice] = useState<string | null>(null);
   const [activeNudges, setActiveNudges] = useState<CompanionNudgePayload[]>([]);
   const [busyNudgeId, setBusyNudgeId] = useState<string | null>(null);
@@ -133,25 +91,47 @@ export function App() {
     companionName: string;
     perchLabel: string;
     state: CompanionStateName;
-  }>({ companionName: "Nebi", perchLabel: "Window sill", state: "idle" });
+  }>({ companionName: "Companion", perchLabel: "Window sill", state: "idle" });
 
   const sillRef = useRef<HTMLDivElement | null>(null);
-  const activeSpaceIdRef = useRef<string | null>(activeSpaceId);
-  activeSpaceIdRef.current = activeSpaceId;
+
+  const workspace = useWorkspaceState({
+    enabled: Boolean(user),
+    loadAllSpacesCards: activeView === "extensions",
+  });
+  const { refreshExtensions, loadWorkspaceData } = workspace;
 
   const selectView = useCallback((view: AppView) => {
     setActiveView(view);
     if (typeof window !== "undefined") {
-      const targetHash = view === "chat" ? "#chat" : "#dashboard";
+      const targetHash =
+        view === "chat" ? "#chat" : view === "extensions" ? "#extensions" : "#dashboard";
       if (window.location.hash !== targetHash) {
         window.history.replaceState(null, "", targetHash);
       }
     }
   }, []);
 
+  const openExtensions = useCallback(
+    (extensionId?: string) => {
+      setCatalogOpen(false);
+      if (extensionId) {
+        setSelectedExtensionId(extensionId);
+      }
+      selectView("extensions");
+    },
+    [selectView],
+  );
+
   useEffect(() => {
     function handleHashChange() {
-      setActiveView(window.location.hash === "#chat" ? "chat" : "dashboard");
+      if (window.location.hash === "#chat") {
+        setActiveView("chat");
+      } else if (window.location.hash === "#extensions") {
+        setActiveView("extensions");
+      } else {
+        setActiveView("dashboard");
+      }
     }
     window.addEventListener("hashchange", handleHashChange);
     return () => window.removeEventListener("hashchange", handleHashChange);
@@ -187,58 +167,6 @@ export function App() {
     };
   }, []);
 
-  const loadWorkspaceData = useCallback(async () => {
-    const [loadedSpaces, loadedMemories, loadedTriggers, loadedExtensions] = await Promise.all([
-      fetchSpaces(),
-      fetchMemories(),
-      fetchAllTriggers(),
-      fetchExtensions(),
-    ]);
-    setSpaces(loadedSpaces);
-    setMemories(loadedMemories);
-    setTriggers(loadedTriggers);
-    setExtensions(loadedExtensions);
-    setExtensionRefreshVersion((prev) => prev + 1);
-
-    const currentSpaceId = activeSpaceIdRef.current;
-    const resolvedSpaceId =
-      currentSpaceId && loadedSpaces.some((space) => space.id === currentSpaceId)
-        ? currentSpaceId
-        : (loadedSpaces[0]?.id ?? null);
-
-    setActiveSpaceId(resolvedSpaceId);
-    if (resolvedSpaceId) {
-      const loadedCards = await fetchCards(resolvedSpaceId);
-      setCards(loadedCards);
-    } else {
-      setCards([]);
-    }
-  }, []);
-
-  const refreshTriggers = useCallback(async () => {
-    const loadedTriggers = await fetchAllTriggers();
-    setTriggers(loadedTriggers);
-  }, []);
-
-  const refreshExtensions = useCallback(async () => {
-    const loadedExtensions = await fetchExtensions();
-    setExtensions(loadedExtensions);
-    setExtensionRefreshVersion((prev) => prev + 1);
-  }, []);
-
-  const handleSyncAllExtensions = useCallback(async () => {
-    if (syncingAllExtensions) {
-      return;
-    }
-    setSyncingAllExtensions(true);
-    try {
-      await syncAllExtensions();
-      await refreshExtensions();
-    } finally {
-      setSyncingAllExtensions(false);
-    }
-  }, [refreshExtensions, syncingAllExtensions]);
-
   useEffect(() => {
     if (!user || typeof window === "undefined") {
       return;
@@ -255,11 +183,14 @@ export function App() {
     } else {
       setOAuthNotice(reason ? `Connection failed: ${reason}` : "Account connection failed.");
     }
-    setCatalogOpen(true);
+    if (extId) {
+      setSelectedExtensionId(extId);
+    }
+    selectView("extensions");
     void refreshExtensions();
-    const cleanUrl = `${window.location.pathname}${window.location.hash}`;
+    const cleanUrl = `${window.location.pathname}#extensions`;
     window.history.replaceState(null, "", cleanUrl);
-  }, [refreshExtensions, user]);
+  }, [refreshExtensions, selectView, user]);
 
   const browserNotificationsRef = useRef(browserNotificationsEnabled);
   browserNotificationsRef.current = browserNotificationsEnabled;
@@ -306,11 +237,6 @@ export function App() {
 
   useEffect(() => {
     if (!user) {
-      setSpaces([]);
-      setActiveSpaceId(null);
-      setCards([]);
-      setMemories([]);
-      setTriggers([]);
       setActiveNudges([]);
       setPreferences(null);
       setManifest(null);
@@ -318,8 +244,6 @@ export function App() {
     }
 
     let active = true;
-    void loadWorkspaceData();
-
     fetchPreferences()
       .then((prefs) => {
         if (active) {
@@ -339,29 +263,7 @@ export function App() {
     return () => {
       active = false;
     };
-  }, [user, loadWorkspaceData]);
-
-  useEffect(() => {
-    if (!user || !activeSpaceId) {
-      setCards([]);
-      return;
-    }
-    let active = true;
-    fetchCards(activeSpaceId)
-      .then((loadedCards) => {
-        if (active) {
-          setCards(loadedCards);
-        }
-      })
-      .catch(() => {
-        if (active) {
-          setCards([]);
-        }
-      });
-    return () => {
-      active = false;
-    };
-  }, [user, activeSpaceId]);
+  }, [user]);
 
   const handleCatStatusChange = useCallback(
     (status: { companionName: string; perchLabel: string; state: CompanionStateName }) => {
@@ -386,12 +288,8 @@ export function App() {
 
   const handleSendQuickChat = useCallback(
     async (content: string, options?: SendChatOptions) => {
-      let threadId = chat.quickChatThreadId;
-      if (!threadId) {
-        const created = await chat.createNewThread("Quick Chat");
-        threadId = created.id;
-      }
-      await chat.sendMessage(threadId, content, {
+      const targetThreadId = chat.quickChatThreadId ?? (await chat.createNewThread()).id;
+      await chat.sendMessage(targetThreadId, content, {
         surface: "speech_box",
         web_search: true,
         ...options,
@@ -413,22 +311,24 @@ export function App() {
     [chat, handleSendQuickChat],
   );
 
+  const handleAskCompanionFromExtensions = useCallback(
+    (prompt: string) => {
+      const trimmed = prompt.trim();
+      if (!trimmed) {
+        return;
+      }
+      if (chat.quickChatThreadId) {
+        void chat.selectThread(chat.quickChatThreadId);
+      }
+      selectView("chat");
+      void handleSendQuickChat(trimmed, { surface: "chat_page" });
+    },
+    [chat, handleSendQuickChat, selectView],
+  );
+
   const handleCreateTalk = useCallback(async () => {
     await chat.createNewThread();
   }, [chat]);
-
-  const triggersByCardId = useMemo(() => {
-    const grouped: Record<string, CardTrigger[]> = {};
-    for (const trigger of triggers) {
-      const existing = grouped[trigger.card_id];
-      if (existing) {
-        existing.push(trigger);
-      } else {
-        grouped[trigger.card_id] = [trigger];
-      }
-    }
-    return grouped;
-  }, [triggers]);
 
   const handleNudgeFeedback = useCallback(
     async (eventId: string, outcome: EventOutcome) => {
@@ -505,11 +405,11 @@ export function App() {
           trigger_id: typeof payload.trigger_id === "string" ? payload.trigger_id : null,
           trigger_label: typeof payload.trigger_label === "string" ? payload.trigger_label : null,
           companion_id:
-            typeof payload.companion_id === "string" ? payload.companion_id : (manifest?.id ?? "nebi"),
+            typeof payload.companion_id === "string" ? payload.companion_id : (manifest?.id ?? "default"),
           companion_name:
             typeof payload.companion_name === "string"
               ? payload.companion_name
-              : (manifest?.name ?? "Nebi"),
+              : (manifest?.name ?? "Companion"),
           created_at: result.event.created_at,
         });
       }
@@ -533,29 +433,7 @@ export function App() {
   const effectiveMinutes = previewMinutes ?? liveMinutes;
   const skyPhase = getSkyPhase(effectiveMinutes);
   const skyVisual = getSkyPhaseVisual(skyPhase);
-  const activeSpace = spaces.find((space) => space.id === activeSpaceId) ?? spaces[0] ?? null;
-
-  async function handleCreateSpace(name: string) {
-    const created = await createSpace(name);
-    setSpaces((prev) => [...prev, created]);
-    setActiveSpaceId(created.id);
-  }
-
-  async function handleRenameSpace(spaceId: string, name: string) {
-    const updated = await renameSpace(spaceId, name);
-    setSpaces((prev) => prev.map((space) => (space.id === spaceId ? updated : space)));
-  }
-
-  async function handleDeleteSpace(spaceId: string) {
-    await deleteSpace(spaceId);
-    setSpaces((prev) => {
-      const remaining = prev.filter((space) => space.id !== spaceId);
-      if (activeSpaceId === spaceId) {
-        setActiveSpaceId(remaining[0]?.id ?? null);
-      }
-      return remaining;
-    });
-  }
+  const companionDisplayName = manifest?.name ?? catStatus.companionName;
 
   async function handleAddCard(item: {
     widgetId: string;
@@ -563,49 +441,11 @@ export function App() {
     w: number;
     h: number;
   }) {
-    if (!activeSpace) {
+    if (!workspace.activeSpace) {
       return;
     }
-    const pos = findNextCardPosition(cards, item.w, item.h);
-    const created = await createCard(activeSpace.id, {
-      widget_id: item.widgetId,
-      extension_id: item.extensionId ?? null,
-      x: pos.x,
-      y: pos.y,
-      w: item.w,
-      h: item.h,
-    });
-    setCards((prev) => [...prev, created]);
+    await workspace.handleAddWidgetToSpace(workspace.activeSpace.id, item);
     setCatalogOpen(false);
-  }
-
-  async function handleUpdateCardConfig(cardId: string, config: CardConfig) {
-    const updated = await updateCard(cardId, { config });
-    setCards((prev) => prev.map((card) => (card.id === cardId ? updated : card)));
-  }
-
-  async function handleDeleteCard(cardId: string) {
-    await deleteCard(cardId);
-    setCards((prev) => prev.filter((card) => card.id !== cardId));
-  }
-
-  async function handleSaveLayout(items: CardLayoutItem[]) {
-    if (!activeSpace) {
-      return;
-    }
-    const updated = await saveSpaceLayout(activeSpace.id, items);
-    setCards(updated);
-  }
-
-  async function handleSaveMemory(category: string, contentMd: string) {
-    const saved = await saveMemory(category, contentMd);
-    setMemories((prev) => {
-      const exists = prev.some((m) => m.category === saved.category);
-      if (exists) {
-        return prev.map((m) => (m.category === saved.category ? saved : m));
-      }
-      return [...prev, saved];
-    });
   }
 
   async function handleLogout() {
@@ -617,8 +457,6 @@ export function App() {
     setDashboardChatMode("closed");
     selectView("dashboard");
   }
-
-  const companionDisplayName = manifest?.name ?? catStatus.companionName;
 
   return (
     <div
@@ -636,19 +474,19 @@ export function App() {
         companionName={companionDisplayName}
         activeView={activeView}
         onSelectView={selectView}
-        spaces={spaces}
-        activeSpaceId={activeSpace?.id ?? null}
-        onSelectSpace={setActiveSpaceId}
-        onCreateSpace={handleCreateSpace}
-        onRenameSpace={handleRenameSpace}
-        onDeleteSpace={handleDeleteSpace}
+        spaces={workspace.spaces}
+        activeSpaceId={workspace.activeSpace?.id ?? null}
+        onSelectSpace={workspace.setActiveSpaceId}
+        onCreateSpace={workspace.handleCreateSpace}
+        onRenameSpace={workspace.handleRenameSpace}
+        onDeleteSpace={workspace.handleDeleteSpace}
         minutesOfDay={effectiveMinutes}
         isPreviewTime={previewMinutes !== null}
         customizeMode={customizeMode}
         onToggleCustomize={() => setCustomizeMode((prev) => !prev)}
-        hasSyncableExtensions={extensions.some((ext) => ext.state.enabled)}
-        syncingExtensions={syncingAllExtensions}
-        onSyncAllExtensions={() => void handleSyncAllExtensions()}
+        hasSyncableExtensions={workspace.extensions.some((ext) => ext.state.enabled)}
+        syncingExtensions={workspace.syncingAllExtensions}
+        onSyncAllExtensions={() => void workspace.handleSyncAllExtensions()}
         onOpenCatalog={() => setCatalogOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
         onLogout={() => void handleLogout()}
@@ -666,21 +504,21 @@ export function App() {
           <div className="flex-1 flex min-h-0 overflow-hidden">
             <main className="flex-1 flex flex-col min-w-0 min-h-0 overflow-y-auto">
               <DashboardGrid
-                cards={cards}
-                extensions={extensions}
-                extensionRefreshVersion={extensionRefreshVersion}
-                onExtensionSynced={refreshExtensions}
+                cards={workspace.cards}
+                extensions={workspace.extensions}
+                extensionRefreshVersion={workspace.extensionRefreshVersion}
+                onExtensionSynced={workspace.refreshExtensions}
                 onAskCompanion={handleAskCompanion}
-                spaceName={activeSpace?.name ?? "Home"}
+                spaceName={workspace.activeSpace?.name ?? "Home"}
                 customizeMode={customizeMode}
-                memories={memories}
-                triggersByCardId={triggersByCardId}
-                onTriggersChanged={refreshTriggers}
+                memories={workspace.memories}
+                triggersByCardId={workspace.triggersByCardId}
+                onTriggersChanged={workspace.refreshTriggers}
                 onOpenCatalog={() => setCatalogOpen(true)}
-                onUpdateCardConfig={handleUpdateCardConfig}
-                onDeleteCard={handleDeleteCard}
-                onSaveLayout={handleSaveLayout}
-                onSaveMemory={handleSaveMemory}
+                onUpdateCardConfig={workspace.handleUpdateCardConfig}
+                onDeleteCard={workspace.handleDeleteCard}
+                onSaveLayout={workspace.handleSaveLayout}
+                onSaveMemory={workspace.handleSaveMemory}
               />
             </main>
 
@@ -708,7 +546,7 @@ export function App() {
             manifest={manifest}
             sillRef={sillRef}
             skylineCompact={skylineCompact}
-            cardsKey={`${cards.map((c) => `${c.id}:${c.x},${c.y},${c.w},${c.h}`).join("|")}|drawer:${dashboardChatMode === "drawer" ? 1 : 0}`}
+            cardsKey={`${workspace.cards.map((c) => `${c.id}:${c.x},${c.y},${c.w},${c.h}`).join("|")}|drawer:${dashboardChatMode === "drawer" ? 1 : 0}`}
             skyPhase={skyPhase}
             lampOn={skyVisual.lampOn}
             displayName={user.display_name}
@@ -739,17 +577,28 @@ export function App() {
 
           <CardCatalogDrawer
             open={catalogOpen}
-            activeSpaceName={activeSpace?.name ?? "Home"}
-            extensions={extensions}
-            oauthNotice={oauthNotice}
-            onDismissOAuthNotice={() => setOAuthNotice(null)}
-            syncingAllExtensions={syncingAllExtensions}
-            onSyncAllExtensions={handleSyncAllExtensions}
-            onExtensionsChanged={refreshExtensions}
+            activeSpaceName={workspace.activeSpace?.name ?? "Home"}
+            extensions={workspace.extensions}
             onClose={() => setCatalogOpen(false)}
+            onManageExtensions={openExtensions}
             onAddCard={handleAddCard}
           />
         </>
+      ) : activeView === "extensions" ? (
+        <ExtensionsPage
+          extensions={workspace.extensions}
+          companionName={companionDisplayName}
+          spaces={workspace.spaces}
+          activeSpaceId={workspace.activeSpace?.id ?? null}
+          placedSpacesByWidgetId={workspace.placedSpacesByWidgetId}
+          selectedExtensionId={selectedExtensionId}
+          onSelectExtension={setSelectedExtensionId}
+          oauthNotice={oauthNotice}
+          onDismissOAuthNotice={() => setOAuthNotice(null)}
+          onExtensionsChanged={workspace.refreshExtensions}
+          onAddWidgetToSpace={workspace.handleAddWidgetToSpace}
+          onAskCompanion={handleAskCompanionFromExtensions}
+        />
       ) : (
         <ChatPage
           manifest={manifest}

@@ -207,7 +207,8 @@ export function CardTriggersPopover({
             <div className="space-y-2">
               {triggers.length === 0 ? (
                 <p className="rounded-[4px] bg-inset border border-border-subtle px-3 py-2.5 text-[12px] text-ink-muted">
-                  No reminders on this card yet. Add one below so Nebi knows when to check in.
+                  No reminders on this card yet. Add one below so your companion knows when to check
+                  in.
                 </p>
               ) : (
                 triggers.map((trigger) => {
