@@ -1,5 +1,7 @@
-import { Fragment, type ReactNode, useEffect, useRef, useState } from "react";
+import { isValidElement, type ReactNode, useEffect, useRef, useState } from "react";
 import { Check, Copy } from "lucide-react";
+import ReactMarkdown, { type Components } from "react-markdown";
+import remarkGfm from "remark-gfm";
 
 export interface MarkdownMessageProps {
   content: string;
@@ -8,131 +10,10 @@ export interface MarkdownMessageProps {
   className?: string;
 }
 
-type Segment =
-  | { kind: "prose"; text: string }
-  | { kind: "code"; language: string; code: string };
-
-type ProseBlock =
-  | { kind: "heading"; level: 1 | 2 | 3; text: string }
-  | { kind: "ul"; items: string[] }
-  | { kind: "ol"; items: string[] }
-  | { kind: "paragraph"; lines: string[] };
-
-const FENCE_OPEN_RE = /^```([a-zA-Z0-9_+-]*)\s*$/;
-const FENCE_CLOSE_RE = /^```\s*$/;
-const HEADING_RE = /^(#{1,3})\s+(.+)$/;
-const BULLET_RE = /^\s*[-*]\s+(.+)$/;
-const NUMBERED_RE = /^\s*\d+\.\s+(.+)$/;
-const INLINE_TOKEN_RE =
-  /`([^`\n]+)`|\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)|\*\*([^*\n]+(?:\*(?!\*)[^*\n]*)*)\*\*|\*([^\s*](?:[^*\n]*[^\s*])?)\*/g;
-
-function splitSegments(content: string): Segment[] {
-  const lines = content.replace(/\r\n/g, "\n").split("\n");
-  const segments: Segment[] = [];
-  let proseLines: string[] = [];
-  let inFence = false;
-  let fenceLang = "";
-  let codeLines: string[] = [];
-
-  for (const line of lines) {
-    if (!inFence) {
-      const openMatch = FENCE_OPEN_RE.exec(line);
-      if (openMatch) {
-        if (proseLines.length > 0) {
-          segments.push({ kind: "prose", text: proseLines.join("\n") });
-          proseLines = [];
-        }
-        inFence = true;
-        fenceLang = openMatch[1] ?? "";
-        codeLines = [];
-      } else {
-        proseLines.push(line);
-      }
-    } else if (FENCE_CLOSE_RE.test(line)) {
-      segments.push({
-        kind: "code",
-        language: fenceLang,
-        code: codeLines.join("\n"),
-      });
-      inFence = false;
-      fenceLang = "";
-      codeLines = [];
-    } else {
-      codeLines.push(line);
-    }
+function isSafeHttpUrl(raw: string | undefined): raw is string {
+  if (!raw) {
+    return false;
   }
-
-  if (inFence) {
-    segments.push({
-      kind: "code",
-      language: fenceLang,
-      code: codeLines.join("\n"),
-    });
-  } else if (proseLines.length > 0) {
-    segments.push({ kind: "prose", text: proseLines.join("\n") });
-  }
-
-  return segments;
-}
-
-function parseProseBlocks(text: string): ProseBlock[] {
-  const lines = text.split("\n");
-  const blocks: ProseBlock[] = [];
-
-  for (const line of lines) {
-    if (line.trim() === "") {
-      const last = blocks[blocks.length - 1];
-      if (last && last.kind === "paragraph" && last.lines.length > 0) {
-        blocks.push({ kind: "paragraph", lines: [] });
-      }
-      continue;
-    }
-
-    const headingMatch = HEADING_RE.exec(line);
-    if (headingMatch) {
-      const hashes = headingMatch[1] ?? "#";
-      const headingText = headingMatch[2] ?? "";
-      const level = Math.min(3, Math.max(1, hashes.length)) as 1 | 2 | 3;
-      blocks.push({ kind: "heading", level, text: headingText });
-      continue;
-    }
-
-    const bulletMatch = BULLET_RE.exec(line);
-    if (bulletMatch) {
-      const itemText = bulletMatch[1] ?? "";
-      const last = blocks[blocks.length - 1];
-      if (last && last.kind === "ul") {
-        last.items.push(itemText);
-      } else {
-        blocks.push({ kind: "ul", items: [itemText] });
-      }
-      continue;
-    }
-
-    const numberedMatch = NUMBERED_RE.exec(line);
-    if (numberedMatch) {
-      const itemText = numberedMatch[1] ?? "";
-      const last = blocks[blocks.length - 1];
-      if (last && last.kind === "ol") {
-        last.items.push(itemText);
-      } else {
-        blocks.push({ kind: "ol", items: [itemText] });
-      }
-      continue;
-    }
-
-    const last = blocks[blocks.length - 1];
-    if (last && last.kind === "paragraph") {
-      last.lines.push(line);
-    } else {
-      blocks.push({ kind: "paragraph", lines: [line] });
-    }
-  }
-
-  return blocks.filter((block) => block.kind !== "paragraph" || block.lines.length > 0);
-}
-
-function isSafeHttpUrl(raw: string): boolean {
   try {
     const parsed = new URL(raw);
     return parsed.protocol === "https:" || parsed.protocol === "http:";
@@ -141,74 +22,17 @@ function isSafeHttpUrl(raw: string): boolean {
   }
 }
 
-function renderInline(text: string, keyPrefix: string, depth = 0): ReactNode[] {
-  const nodes: ReactNode[] = [];
-  const regex = new RegExp(INLINE_TOKEN_RE.source, "g");
-  let lastIndex = 0;
-  let tokenIdx = 0;
-
-  let match = regex.exec(text);
-  while (match !== null) {
-    if (match.index > lastIndex) {
-      nodes.push(text.slice(lastIndex, match.index));
-    }
-
-    const inlineCode = match[1];
-    const linkLabel = match[2];
-    const linkHref = match[3];
-    const boldText = match[4];
-    const italicText = match[5];
-    const tokenKey = `${keyPrefix}-${tokenIdx}`;
-    tokenIdx += 1;
-
-    if (inlineCode !== undefined) {
-      nodes.push(
-        <code
-          key={tokenKey}
-          className="px-1 py-0.5 rounded-[3px] bg-inset border border-border-subtle font-mono text-[0.9em] text-ink-primary"
-        >
-          {inlineCode}
-        </code>,
-      );
-    } else if (linkLabel !== undefined && linkHref !== undefined) {
-      if (isSafeHttpUrl(linkHref)) {
-        nodes.push(
-          <a
-            key={tokenKey}
-            href={linkHref}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-accent underline underline-offset-2 hover:text-accent-hover break-words"
-          >
-            {depth < 2 ? renderInline(linkLabel, `${tokenKey}-l`, depth + 1) : linkLabel}
-          </a>,
-        );
-      } else {
-        nodes.push(match[0]);
-      }
-    } else if (boldText !== undefined) {
-      nodes.push(
-        <strong key={tokenKey} className="font-semibold text-ink-primary">
-          {depth < 2 ? renderInline(boldText, `${tokenKey}-b`, depth + 1) : boldText}
-        </strong>,
-      );
-    } else if (italicText !== undefined) {
-      nodes.push(
-        <em key={tokenKey} className="italic">
-          {depth < 2 ? renderInline(italicText, `${tokenKey}-i`, depth + 1) : italicText}
-        </em>,
-      );
-    }
-
-    lastIndex = match.index + match[0].length;
-    match = regex.exec(text);
+function extractText(node: ReactNode): string {
+  if (typeof node === "string" || typeof node === "number") {
+    return String(node);
   }
-
-  if (lastIndex < text.length) {
-    nodes.push(text.slice(lastIndex));
+  if (Array.isArray(node)) {
+    return node.map(extractText).join("");
   }
-
-  return nodes;
+  if (isValidElement<{ children?: ReactNode }>(node)) {
+    return extractText(node.props.children);
+  }
+  return "";
 }
 
 function CodeBlock({ code, language }: { code: string; language: string }) {
@@ -276,7 +100,106 @@ export function MarkdownMessage({
   compact = false,
   className,
 }: MarkdownMessageProps) {
-  const segments = splitSegments(content);
+  const components: Components = {
+    h1: ({ children }) => (
+      <h1 className="text-[1.15em] font-semibold leading-[1.35] text-ink-primary pt-1 first:pt-0">
+        {children}
+      </h1>
+    ),
+    h2: ({ children }) => (
+      <h2 className="text-[1.08em] font-semibold leading-[1.35] text-ink-primary pt-1 first:pt-0">
+        {children}
+      </h2>
+    ),
+    h3: ({ children }) => (
+      <h3 className="text-[1em] font-semibold leading-[1.35] text-ink-primary pt-0.5 first:pt-0">
+        {children}
+      </h3>
+    ),
+    h4: ({ children }) => (
+      <h4 className="text-[0.96em] font-semibold leading-[1.35] text-ink-primary">{children}</h4>
+    ),
+    p: ({ children }) => <p className={justified ? "text-justify m-0" : "m-0"}>{children}</p>,
+    a: ({ href, children }) =>
+      isSafeHttpUrl(href) ? (
+        <a
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-accent underline underline-offset-2 hover:text-accent-hover break-words"
+        >
+          {children}
+        </a>
+      ) : (
+        <span>{children}</span>
+      ),
+    strong: ({ children }) => <strong className="font-semibold text-ink-primary">{children}</strong>,
+    em: ({ children }) => <em className="italic">{children}</em>,
+    del: ({ children }) => <del className="line-through text-ink-muted">{children}</del>,
+    hr: () => <hr className="border-0 border-t border-border-subtle my-2" />,
+    blockquote: ({ children }) => (
+      <blockquote className="border-l-2 border-accent/60 pl-3 my-1 text-ink-secondary italic space-y-1">
+        {children}
+      </blockquote>
+    ),
+    ul: ({ children }) => (
+      <ul className={`list-disc ${compact ? "pl-4 space-y-1" : "pl-5 space-y-1"}`}>{children}</ul>
+    ),
+    ol: ({ children }) => (
+      <ol className={`list-decimal ${compact ? "pl-4 space-y-1" : "pl-5 space-y-1"}`}>
+        {children}
+      </ol>
+    ),
+    li: ({ children }) => <li className="[&>p]:inline [&>ul]:mt-1 [&>ol]:mt-1">{children}</li>,
+    input: ({ type, checked }) =>
+      type === "checkbox" ? (
+        <input
+          type="checkbox"
+          checked={Boolean(checked)}
+          readOnly
+          className="mr-1.5 align-middle accent-accent pointer-events-none"
+        />
+      ) : null,
+    pre: ({ children }) => {
+      if (isValidElement<{ className?: string; children?: ReactNode }>(children)) {
+        const match = /language-([a-zA-Z0-9_+-]+)/.exec(children.props.className ?? "");
+        const lang = match?.[1] ?? "";
+        const rawCode = extractText(children.props.children).replace(/\n$/, "");
+        return <CodeBlock code={rawCode} language={lang} />;
+      }
+      return <CodeBlock code={extractText(children).replace(/\n$/, "")} language="" />;
+    },
+    code: ({ className: codeClass, children }) => {
+      if (codeClass && /language-/.test(codeClass)) {
+        return <code className={codeClass}>{children}</code>;
+      }
+      return (
+        <code className="px-1 py-0.5 rounded-[3px] bg-inset border border-border-subtle font-mono text-[0.9em] text-ink-primary">
+          {children}
+        </code>
+      );
+    },
+    table: ({ children }) => (
+      <div className="my-1.5 w-full overflow-x-auto rounded-[5px] border border-border-subtle bg-inset/60">
+        <table className="w-full border-collapse text-left text-[12px] leading-[1.45]">
+          {children}
+        </table>
+      </div>
+    ),
+    thead: ({ children }) => (
+      <thead className="bg-inset border-b border-border-subtle text-ink-secondary">
+        {children}
+      </thead>
+    ),
+    tbody: ({ children }) => <tbody className="divide-y divide-border-subtle/60">{children}</tbody>,
+    tr: ({ children }) => <tr className="hover:bg-hover/40 transition-colors">{children}</tr>,
+    th: ({ children }) => (
+      <th className="px-2.5 py-1.5 font-semibold text-ink-primary whitespace-nowrap">{children}</th>
+    ),
+    td: ({ children }) => (
+      <td className="px-2.5 py-1.5 text-ink-primary align-top">{children}</td>
+    ),
+  };
 
   return (
     <div
@@ -284,101 +207,9 @@ export function MarkdownMessage({
         compact ? "space-y-1.5 text-[12.5px] leading-[1.48]" : "space-y-2 leading-[1.5]"
       } text-ink-primary break-words ${className ?? ""}`.trim()}
     >
-      {segments.map((segment, segIdx) => {
-        if (segment.kind === "code") {
-          return (
-            <CodeBlock
-              key={`seg-${segIdx}`}
-              code={segment.code}
-              language={segment.language}
-            />
-          );
-        }
-
-        const blocks = parseProseBlocks(segment.text);
-        return (
-          <Fragment key={`seg-${segIdx}`}>
-            {blocks.map((block, blockIdx) => {
-              const blockKey = `seg-${segIdx}-blk-${blockIdx}`;
-
-              if (block.kind === "heading") {
-                if (block.level === 1) {
-                  return (
-                    <h1
-                      key={blockKey}
-                      className="text-[1.15em] font-semibold leading-[1.35] text-ink-primary"
-                    >
-                      {renderInline(block.text, blockKey)}
-                    </h1>
-                  );
-                }
-                if (block.level === 2) {
-                  return (
-                    <h2
-                      key={blockKey}
-                      className="text-[1.08em] font-semibold leading-[1.35] text-ink-primary"
-                    >
-                      {renderInline(block.text, blockKey)}
-                    </h2>
-                  );
-                }
-                return (
-                  <h3
-                    key={blockKey}
-                    className="text-[1em] font-semibold leading-[1.35] text-ink-primary"
-                  >
-                    {renderInline(block.text, blockKey)}
-                  </h3>
-                );
-              }
-
-              if (block.kind === "ul") {
-                return (
-                  <ul
-                    key={blockKey}
-                    className={`list-disc ${compact ? "pl-4 space-y-1" : "pl-5 space-y-1"}`}
-                  >
-                    {block.items.map((item, itemIdx) => (
-                      <li key={`${blockKey}-li-${itemIdx}`}>
-                        {renderInline(item, `${blockKey}-li-${itemIdx}`)}
-                      </li>
-                    ))}
-                  </ul>
-                );
-              }
-
-              if (block.kind === "ol") {
-                return (
-                  <ol
-                    key={blockKey}
-                    className={`list-decimal ${compact ? "pl-4 space-y-1" : "pl-5 space-y-1"}`}
-                  >
-                    {block.items.map((item, itemIdx) => (
-                      <li key={`${blockKey}-li-${itemIdx}`}>
-                        {renderInline(item, `${blockKey}-li-${itemIdx}`)}
-                      </li>
-                    ))}
-                  </ol>
-                );
-              }
-
-              return (
-                <p
-                  key={blockKey}
-                  className={justified ? "text-justify m-0" : "m-0"}
-                >
-                  {block.lines.map((line, lineIdx) => (
-                    <Fragment key={`${blockKey}-ln-${lineIdx}`}>
-                      {lineIdx > 0 ? <br /> : null}
-                      {renderInline(line, `${blockKey}-ln-${lineIdx}`)}
-                    </Fragment>
-                  ))}
-                </p>
-              );
-            })}
-          </Fragment>
-        );
-      })}
+      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+        {content}
+      </ReactMarkdown>
     </div>
   );
 }
