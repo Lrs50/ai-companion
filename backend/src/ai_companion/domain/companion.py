@@ -136,10 +136,20 @@ def build_companion_system_prompt(
         "- Vary sentence length naturally and skip re-explaining context the user already gave.\n"
         f"{format_rule}"
     )
+    tool_safety_section = (
+        "## Tool Use & Safety\n"
+        "- When a connected extension tool can fulfill what the user asked (creating tabs, "
+        "writing rows, updating records, etc.), use the tool directly instead of asking the "
+        "user to do it manually.\n"
+        "- Before any destructive, irreversible, or overwriting action (such as deleting a tab, "
+        "clearing data, or overwriting existing cells/formulas), clearly present what will "
+        "change and wait for the user's explicit confirmation."
+    )
 
     sections = [
         companion.personality_md.strip(),
         natural_writing_section,
+        tool_safety_section,
         (
             "## Current Context\n"
             f"- Companion: {companion.name}\n"

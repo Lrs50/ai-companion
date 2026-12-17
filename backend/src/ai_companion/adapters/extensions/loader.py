@@ -1,5 +1,7 @@
 import importlib.util
 import json
+import sys
+import types
 from pathlib import Path
 from typing import cast
 
@@ -37,12 +39,20 @@ def load_extension_from_dir(extension_dir: Path) -> LoadedExtension:
     if not module_path.is_file():
         raise ValueError(f"Extension '{manifest.id}' is missing extension.py.")
 
-    module_name = f"ai_companion_ext_{manifest.id.replace('-', '_')}"
+    pkg_name = f"ai_companion_ext_{manifest.id.replace('-', '_')}"
+    pkg = types.ModuleType(pkg_name)
+    pkg.__path__ = [str(extension_dir)]
+    pkg.__package__ = pkg_name
+    sys.modules[pkg_name] = pkg
+
+    module_name = f"{pkg_name}.extension"
     spec = importlib.util.spec_from_file_location(module_name, module_path)
     if spec is None or spec.loader is None:
         raise ValueError(f"Could not create module spec for extension '{manifest.id}'.")
 
     module = importlib.util.module_from_spec(spec)
+    module.__package__ = pkg_name
+    sys.modules[module_name] = module
     spec.loader.exec_module(module)
 
     sync_handler: SyncHandler | None = None
