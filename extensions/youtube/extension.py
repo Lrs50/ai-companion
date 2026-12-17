@@ -59,6 +59,7 @@ async def sync_youtube(ctx: ExtensionContext, now: datetime) -> None:
     body = res.json()
     raw_items = body.get("items") if isinstance(body, dict) else []
     if not isinstance(raw_items, list):
+        await ctx.records.replace_type("video", [])
         return
 
     records: list[RecordInput] = []
@@ -98,13 +99,13 @@ async def sync_youtube(ctx: ExtensionContext, now: datetime) -> None:
             )
         )
 
-    await ctx.records.upsert_many(records)
+    await ctx.records.replace_type("video", records)
 
 
 @summarize
 async def summarize_youtube(ctx: ExtensionContext, now: datetime) -> WorldStateSlice:
     _ = now
-    videos = await ctx.records.query(record_type="video", limit=20)
+    videos = await ctx.records.query(record_type="video", limit=20, order="desc")
     videos.sort(key=lambda r: r.occurred_at, reverse=True)
     if not videos:
         return WorldStateSlice(
@@ -134,7 +135,7 @@ async def youtube_feed_widget(
             empty_message="Connect Google in Extensions & Cards to load your YouTube playlist.",
         )
 
-    videos = await ctx.records.query(record_type="video", limit=20)
+    videos = await ctx.records.query(record_type="video", limit=20, order="desc")
     videos.sort(key=lambda r: r.occurred_at, reverse=True)
     items = [
         ListItem(
