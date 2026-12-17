@@ -1,5 +1,5 @@
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import datetime, timedelta
 
 from ai_companion.domain.actions import CompanionAction, CompanionActionPublic, to_public_action
@@ -65,6 +65,7 @@ class ChatService:
         web_searcher: WebSearcher | None = None,
         extension_service: ExtensionService | None = None,
         default_chat_model: str = "gemini-flash-latest",
+        commit_fn: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         self._repo = repo
         self._dashboard_repo = dashboard_repo
@@ -73,6 +74,7 @@ class ChatService:
         self._action_service = action_service
         self._preferences_service = preferences_service
         self._companion_catalog = companion_catalog
+        self._commit_fn = commit_fn
         self._agent_runner = agent_runner
         self._web_searcher = web_searcher
         self._extension_service = extension_service
@@ -413,10 +415,13 @@ class ChatService:
                 web_searcher=self._web_searcher,
                 web_search_enabled=payload.web_search,
                 extension_service=self._extension_service,
+                commit_fn=self._commit_fn,
             )
         tool_executor: ToolExecutor = (
             companion_tools if companion_tools is not None else _NoopToolExecutor()
         )
+        if self._commit_fn is not None:
+            await self._commit_fn()
 
         chunks: list[str] = []
         error_seen = False

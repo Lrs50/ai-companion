@@ -134,6 +134,7 @@ def build_chat_service(deps: RuntimeDeps, session: AsyncSession) -> ChatService:
         web_searcher=deps.web_searcher,
         extension_service=build_extension_service(deps),
         default_chat_model=deps.settings.default_chat_model,
+        commit_fn=session.commit,
     )
 
 

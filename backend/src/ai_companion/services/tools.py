@@ -1,3 +1,4 @@
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 
 from pydantic import TypeAdapter
@@ -72,6 +73,7 @@ class CompanionToolExecutor:
         web_searcher: WebSearcher | None = None,
         web_search_enabled: bool = True,
         extension_service: ExtensionService | None = None,
+        commit_fn: Callable[[], Awaitable[None]] | None = None,
     ) -> None:
         self._user_id = user_id
         self._thread_id = thread_id
@@ -83,6 +85,7 @@ class CompanionToolExecutor:
         self._web_searcher = web_searcher
         self._web_search_enabled = web_search_enabled
         self._extension_service = extension_service
+        self._commit_fn = commit_fn
 
         self.created_actions: list[CompanionAction] = []
         self.tool_badges: list[str] = []
@@ -102,7 +105,10 @@ class CompanionToolExecutor:
         arguments: dict[str, object],
     ) -> ToolExecutionResult:
         try:
-            return await self._dispatch(tool_name=tool_name, arguments=arguments)
+            result = await self._dispatch(tool_name=tool_name, arguments=arguments)
+            if self._commit_fn is not None and not tool_name.startswith("ext_"):
+                await self._commit_fn()
+            return result
         except DomainError as exc:
             return ToolExecutionResult(ok=False, summary=exc.message)
 
