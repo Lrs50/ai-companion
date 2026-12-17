@@ -3,7 +3,7 @@
   "name": "Google Tasks",
   "description": "Two-way synced checklists and due-today overview.",
   "pixel_icon": "assets/icon.png",
-  "sync_interval_minutes": 10,
+  "sync_interval_minutes": 5,
   "auth": {
     "type": "oauth2",
     "provider": "google",
@@ -39,5 +39,6 @@
       "id": "google_tasks:due_today",
       "fallback": "alert"
     }
-  ]
+  ],
+  "events": ["task_completed", "task_created"]
 }

@@ -122,6 +122,9 @@ async def sync_google_tasks(ctx: ExtensionContext, now: datetime) -> None:
 
     await ctx.records.replace_type("task_list", list_records)
     existing_tasks = await ctx.records.query(record_type="task", limit=500)
+    prev_open_ids = {
+        row.external_id for row in existing_tasks if not bool(row.payload.get("completed"))
+    }
     local_tasks = [
         RecordInput(
             record_type="task",
@@ -133,6 +136,19 @@ async def sync_google_tasks(ctx: ExtensionContext, now: datetime) -> None:
         if str(row.payload.get("source") or "local") == "local"
     ]
     await ctx.records.replace_type("task", task_records + local_tasks)
+
+    for task_rec in task_records:
+        if task_rec.external_id in prev_open_ids and bool(task_rec.payload.get("completed")):
+            await ctx.events.emit(
+                "task_completed",
+                {
+                    "task_id": task_rec.external_id,
+                    "title": str(task_rec.payload.get("title") or "Untitled"),
+                    "list_title": str(task_rec.payload.get("list_title") or "My Tasks"),
+                    "completed_at": now.isoformat(),
+                    "source": "google_sync",
+                },
+            )
 
 
 @summarize
@@ -278,6 +294,15 @@ async def _create_task_impl(
             payload=payload,
         )
     )
+    await ctx.events.emit(
+        "task_created",
+        {
+            "task_id": external_id,
+            "title": cleaned,
+            "due_date": due_date.strip(),
+            "list_id": target_list,
+        },
+    )
     return _format_task_dict(external_id=external_id, payload=payload)
 
 
@@ -322,6 +347,7 @@ async def toggle_task_action(
             json_body={"status": "completed" if completed else "needsAction"},
         )
 
+    was_completed = bool(match.payload.get("completed"))
     next_payload = dict(match.payload)
     next_payload["completed"] = completed
     await ctx.records.upsert(
@@ -332,6 +358,17 @@ async def toggle_task_action(
             payload=next_payload,
         )
     )
+    if completed and not was_completed:
+        await ctx.events.emit(
+            "task_completed",
+            {
+                "task_id": match.external_id,
+                "title": str(next_payload.get("title") or "Untitled"),
+                "list_title": str(next_payload.get("list_title") or "My Tasks"),
+                "completed_at": now.isoformat(),
+                "source": "widget_action",
+            },
+        )
     return _format_task_dict(external_id=match.external_id, payload=next_payload)
 
 
