@@ -19,6 +19,7 @@ interface DashboardGridProps {
   cards: DashboardCard[];
   extensions: ExtensionCatalogItem[];
   extensionRefreshVersion: number;
+  extensionRefreshVersions: Record<string, number>;
   onExtensionSynced: () => Promise<void>;
   onAskCompanion?: (prompt: string) => void;
   spaceName: string;
@@ -37,6 +38,7 @@ export function DashboardGrid({
   cards,
   extensions,
   extensionRefreshVersion,
+  extensionRefreshVersions,
   onExtensionSynced,
   onAskCompanion,
   spaceName,
@@ -152,7 +154,9 @@ export function DashboardGrid({
                   extensions.find((ext) => ext.manifest.id === card.extension_id) ?? null
                 }
                 customizeMode={customizeMode}
-                refreshVersion={extensionRefreshVersion}
+                refreshVersion={
+                  extensionRefreshVersion + (extensionRefreshVersions[card.extension_id] ?? 0)
+                }
                 onExtensionSynced={onExtensionSynced}
                 onAskCompanion={onAskCompanion}
                 onUpdateConfig={onUpdateCardConfig}

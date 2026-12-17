@@ -36,6 +36,7 @@ export interface StreamingState {
 export interface UseCompanionChatOptions {
   enabled: boolean;
   onDashboardMutated: () => void;
+  onExtensionUpdated?: (extensionId: string) => void;
   onCompanionSignal?: (signal: { mood: CompanionMood; perch: string | null }) => void;
   onCompanionNudge?: (nudge: CompanionNudgePayload) => void;
 }
@@ -195,6 +196,7 @@ function replaceActionInMessages(
 export function useCompanionChat({
   enabled,
   onDashboardMutated,
+  onExtensionUpdated,
   onCompanionSignal,
   onCompanionNudge,
 }: UseCompanionChatOptions): CompanionChatState {
@@ -209,6 +211,7 @@ export function useCompanionChat({
   const [liveMood, setLiveMood] = useState<CompanionMood | null>(null);
 
   const onDashboardMutatedRef = useRef(onDashboardMutated);
+  const onExtensionUpdatedRef = useRef(onExtensionUpdated);
   const onCompanionSignalRef = useRef(onCompanionSignal);
   const onCompanionNudgeRef = useRef(onCompanionNudge);
   const enabledRef = useRef(enabled);
@@ -219,6 +222,10 @@ export function useCompanionChat({
   useEffect(() => {
     onDashboardMutatedRef.current = onDashboardMutated;
   }, [onDashboardMutated]);
+
+  useEffect(() => {
+    onExtensionUpdatedRef.current = onExtensionUpdated;
+  }, [onExtensionUpdated]);
 
   useEffect(() => {
     onCompanionSignalRef.current = onCompanionSignal;
@@ -259,6 +266,12 @@ export function useCompanionChat({
       }
       if (event.event === "dashboard_updated") {
         onDashboardMutatedRef.current();
+        return;
+      }
+      if (event.event === "extension_updated") {
+        const extensionId =
+          typeof event.data.extension_id === "string" ? event.data.extension_id : "";
+        onExtensionUpdatedRef.current?.(extensionId);
         return;
       }
       if (event.event === "companion_mood") {

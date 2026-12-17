@@ -61,6 +61,9 @@ export function useWorkspaceState({
   const [triggers, setTriggers] = useState<CardTrigger[]>([]);
   const [extensions, setExtensions] = useState<ExtensionCatalogItem[]>([]);
   const [extensionRefreshVersion, setExtensionRefreshVersion] = useState(0);
+  const [extensionRefreshVersions, setExtensionRefreshVersions] = useState<Record<string, number>>(
+    {},
+  );
   const [syncingAllExtensions, setSyncingAllExtensions] = useState(false);
 
   const activeSpaceIdRef = useRef<string | null>(activeSpaceId);
@@ -105,6 +108,20 @@ export function useWorkspaceState({
     setExtensionRefreshVersion((prev) => prev + 1);
   }, []);
 
+  const bumpExtensionRefresh = useCallback((extensionId?: string) => {
+    if (extensionId) {
+      setExtensionRefreshVersions((prev) => ({
+        ...prev,
+        [extensionId]: (prev[extensionId] ?? 0) + 1,
+      }));
+    } else {
+      setExtensionRefreshVersion((prev) => prev + 1);
+    }
+    void fetchExtensions()
+      .then((loaded) => setExtensions(loaded))
+      .catch(() => undefined);
+  }, []);
+
   const handleSyncAllExtensions = useCallback(async () => {
     if (syncingAllExtensions) {
       return;
@@ -131,6 +148,28 @@ export function useWorkspaceState({
     }
     void loadWorkspaceData();
   }, [enabled, loadWorkspaceData]);
+
+  useEffect(() => {
+    if (!enabled || typeof document === "undefined") {
+      return;
+    }
+    let hiddenAt: number | null = null;
+    const handleVisibility = () => {
+      if (document.visibilityState === "hidden") {
+        hiddenAt = Date.now();
+        return;
+      }
+      if (hiddenAt !== null && Date.now() - hiddenAt >= 30_000) {
+        setExtensionRefreshVersion((prev) => prev + 1);
+        void fetchExtensions()
+          .then((loaded) => setExtensions(loaded))
+          .catch(() => undefined);
+      }
+      hiddenAt = null;
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+    return () => document.removeEventListener("visibilitychange", handleVisibility);
+  }, [enabled]);
 
   useEffect(() => {
     if (!enabled || !activeSpaceId) {
@@ -309,11 +348,13 @@ export function useWorkspaceState({
     triggersByCardId,
     extensions,
     extensionRefreshVersion,
+    extensionRefreshVersions,
     syncingAllExtensions,
     placedSpacesByWidgetId,
     loadWorkspaceData,
     refreshTriggers,
     refreshExtensions,
+    bumpExtensionRefresh,
     handleSyncAllExtensions,
     handleCreateSpace,
     handleRenameSpace,

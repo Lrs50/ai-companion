@@ -231,6 +231,7 @@ export function App() {
   const chat = useCompanionChat({
     enabled: Boolean(user),
     onDashboardMutated: handleDashboardMutated,
+    onExtensionUpdated: workspace.bumpExtensionRefresh,
     onCompanionSignal: handleCompanionSignal,
     onCompanionNudge: pushNudge,
   });
@@ -511,6 +512,7 @@ export function App() {
                 cards={workspace.cards}
                 extensions={workspace.extensions}
                 extensionRefreshVersion={workspace.extensionRefreshVersion}
+                extensionRefreshVersions={workspace.extensionRefreshVersions}
                 onExtensionSynced={workspace.refreshExtensions}
                 onAskCompanion={handleAskCompanion}
                 spaceName={workspace.activeSpace?.name ?? "Home"}
