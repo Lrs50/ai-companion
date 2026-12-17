@@ -63,6 +63,7 @@ async def sync_drive(ctx: ExtensionContext, now: datetime) -> None:
     body = res.json()
     raw_files = body.get("files") if isinstance(body, dict) else []
     if not isinstance(raw_files, list):
+        await ctx.records.replace_type("file", [])
         return
 
     records: list[RecordInput] = []
@@ -87,13 +88,13 @@ async def sync_drive(ctx: ExtensionContext, now: datetime) -> None:
             )
         )
 
-    await ctx.records.upsert_many(records)
+    await ctx.records.replace_type("file", records)
 
 
 @summarize
 async def summarize_drive(ctx: ExtensionContext, now: datetime) -> WorldStateSlice:
     _ = now
-    files = await ctx.records.query(record_type="file", limit=25)
+    files = await ctx.records.query(record_type="file", limit=25, order="desc")
     files.sort(key=lambda r: r.occurred_at, reverse=True)
     if not files:
         return WorldStateSlice(
@@ -124,7 +125,7 @@ async def recent_files_widget(
         )
 
     filter_mode = str(config.get("filter") or "All")
-    files = await ctx.records.query(record_type="file", limit=30)
+    files = await ctx.records.query(record_type="file", limit=30, order="desc")
     files.sort(key=lambda r: r.occurred_at, reverse=True)
 
     if filter_mode == "Docs":
