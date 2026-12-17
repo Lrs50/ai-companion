@@ -39,7 +39,14 @@ extensions/<id>/
 - Use the host decorators: `@sync`, `@summarize`, `@widget("<id>.<name>")`,
   `@widget_action("<action>")`, and `@agent_tool`.
 - Always access external I/O through `ctx`: `ctx.http`, `ctx.records`, `ctx.secrets`,
-  `ctx.oauth.access_token()`, `ctx.companion`, and `ctx.now()`.
+  `ctx.oauth.access_token()`, `ctx.companion`, `ctx.events`, and `ctx.now()`.
+- **Emit domain facts, never cross-extension reactions:** Declare automation events in
+  `manifest.json` under `"events": ["<snake_case_event>", ...]` and emit them via
+  `await ctx.events.emit("<event>", {...})` on meaningful state transitions (e.g.,
+  `task_completed`, `email_received`, `transaction_added`). Never couple extensions to
+  each other—the host and companion bridge events to automation rules. In `@sync` diffs,
+  always guard against an empty initial record store (and cap per-sync emissions) so first
+  connect never triggers a burst of historical events.
 - Keep `WorldStateSlice` summaries concise (~100–200 tokens); expose deeper
   drill-downs and safe writes via `@agent_tool`.
 - **Keep code structural, never hardcoded to user wording:** Never embed language- or
