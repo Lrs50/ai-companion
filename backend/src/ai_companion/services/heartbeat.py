@@ -246,26 +246,59 @@ class HeartbeatService:
 
         candidates = due_candidates
         triggered_real_due = bool(due_candidates)
-        if not candidates:
-            if not force:
-                return HeartbeatRunResult(
-                    status="no_due_triggers",
-                    evaluated_triggers=len(triggers),
-                    reason="no_due_triggers",
-                )
-            for trigger in triggers:
-                if trigger.enabled and trigger.card_id in cards_by_id:
-                    candidates = [build_trigger_candidate(trigger, cards_by_id[trigger.card_id])]
-                    break
-
         recent_events = await self._event_repo.list_recent_events(
             user_id=user_id,
             since=now - timedelta(hours=24),
             limit=50,
         )
 
+        extension_insight_mode = False
+        if not candidates:
+            if not force:
+                slices = (
+                    await self._extension_repo.list_world_state_slices(user_id=user_id)
+                    if self._extension_repo is not None
+                    else []
+                )
+                fresh_slices = [
+                    s
+                    for s in slices
+                    if s.summary.strip() and now - s.updated_at <= timedelta(hours=2)
+                ]
+                if not fresh_slices:
+                    return HeartbeatRunResult(
+                        status="no_due_triggers",
+                        evaluated_triggers=len(triggers),
+                        reason="no_due_triggers",
+                    )
+                ext_probe = HeartbeatProposal(
+                    tier="ambient",
+                    topic="extension:insight",
+                    message="Extension update check",
+                )
+                ext_gate = evaluate_interruption_gate(
+                    ext_probe,
+                    importance="normal",
+                    recent_events=recent_events,
+                    now=now,
+                )
+                if not ext_gate.allowed:
+                    return HeartbeatRunResult(
+                        status="suppressed",
+                        evaluated_triggers=len(triggers),
+                        reason=ext_gate.reason,
+                    )
+                extension_insight_mode = True
+            else:
+                for trigger in triggers:
+                    if trigger.enabled and trigger.card_id in cards_by_id:
+                        candidates = [
+                            build_trigger_candidate(trigger, cards_by_id[trigger.card_id])
+                        ]
+                        break
+
         selected_candidate: DueTriggerCandidate | None = None
-        if not force:
+        if not force and not extension_insight_mode:
             last_reason = "suppressed"
             for candidate in candidates:
                 probe = HeartbeatProposal(
@@ -316,6 +349,8 @@ class HeartbeatService:
                 evaluated_triggers=len(due_candidates),
                 reason="heartbeat_ok",
             )
+        if extension_insight_mode and proposal.topic == "checkin:manual":
+            proposal = proposal.model_copy(update={"topic": "extension:insight"})
 
         chosen_trigger: CardTrigger | None = None
         if proposal.trigger_id is not None:

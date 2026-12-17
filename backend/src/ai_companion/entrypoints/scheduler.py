@@ -3,7 +3,10 @@ import contextlib
 import logging
 from datetime import UTC, datetime
 
-from ai_companion.adapters.db.repositories import SqlTriggerRepository
+from ai_companion.adapters.db.repositories import (
+    SqlExtensionRepository,
+    SqlTriggerRepository,
+)
 from ai_companion.entrypoints.deps import (
     RuntimeDeps,
     build_extension_service,
@@ -50,7 +53,18 @@ class HeartbeatScheduler:
 
         async with self._deps.session_factory() as session:
             trigger_repo = SqlTriggerRepository(session)
-            user_ids = await trigger_repo.list_user_ids_with_enabled_triggers()
+            trigger_user_ids = await trigger_repo.list_user_ids_with_enabled_triggers()
+
+        ext_repo = SqlExtensionRepository(self._deps.session_factory)
+        enabled_ext_rows = await ext_repo.list_enabled_user_extensions()
+        user_ids = list(
+            dict.fromkeys(
+                [
+                    *trigger_user_ids,
+                    *(row.user_id for row in enabled_ext_rows),
+                ]
+            )
+        )
 
         for user_id in user_ids:
             try:
