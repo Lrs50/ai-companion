@@ -120,7 +120,23 @@ async def sync_calendar(ctx: ExtensionContext, now: datetime) -> None:
             )
         )
 
+    existing_rows = await ctx.records.query(record_type="event", limit=200)
+    existing_ids = {row.external_id for row in existing_rows}
     await ctx.records.upsert_many(records)
+
+    if existing_ids:
+        new_events = [rec for rec in records if rec.external_id not in existing_ids]
+        for rec in new_events[:5]:
+            await ctx.events.emit(
+                "event_created",
+                {
+                    "event_id": rec.external_id,
+                    "title": str(rec.payload.get("title") or "Untitled"),
+                    "start": str(rec.payload.get("start") or ""),
+                    "end": str(rec.payload.get("end") or ""),
+                    "source": "google_sync",
+                },
+            )
 
 
 @summarize
@@ -256,7 +272,7 @@ async def _create_event_impl(
     if not cleaned_title:
         raise ValueError("Event title cannot be empty.")
 
-    end_dt = start_dt + timedelta(minutes=max(15, min(duration_minutes, 1440)))
+    end_dt = start_dt + timedelta(minutes=max(1, min(duration_minutes, 1440)))
     external_id = f"local-{uuid.uuid4().hex[:12]}"
     source = "local"
 
@@ -304,11 +320,22 @@ async def _create_event_impl(
             payload=payload,
         )
     )
-    return _extract_event_dict(
+    event_dict = _extract_event_dict(
         external_id=external_id,
         occurred_at=start_dt,
         payload=payload,
     )
+    await ctx.events.emit(
+        "event_created",
+        {
+            "event_id": external_id,
+            "title": cleaned_title,
+            "start": start_str,
+            "end": end_str,
+            "source": source,
+        },
+    )
+    return event_dict
 
 
 @widget_action("create_event")
@@ -361,6 +388,8 @@ async def delete_event_action(
         )
 
     deleted = await ctx.records.delete(event_id)
+    if deleted:
+        await ctx.events.emit("event_deleted", {"event_id": event_id, "source": source})
     return {"deleted": deleted, "id": event_id}
 
 
@@ -456,6 +485,16 @@ async def delete_calendar_event(
         )
 
     deleted = await ctx.records.delete(clean_id)
+    if deleted:
+        await ctx.events.emit(
+            "event_deleted",
+            {
+                "event_id": clean_id,
+                "title": str(preview["title"]),
+                "date": str(preview["date"]),
+                "source": source,
+            },
+        )
     return {
         "summary": (
             f"Removed calendar event '{preview['title']}'."

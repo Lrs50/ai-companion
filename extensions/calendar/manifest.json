@@ -20,6 +20,7 @@
     }
   ],
   "data_capabilities": ["event"],
+  "events": ["event_created", "event_deleted"],
   "widgets": [
     {
       "id": "calendar.upcoming",
