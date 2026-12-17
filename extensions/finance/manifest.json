@@ -20,14 +20,6 @@
       "description": "Paste your Google Sheets link. Nebi inspects the layout once and reuses it on every sync.",
       "default": "",
       "required": false
-    },
-    {
-      "key": "currency_symbol",
-      "label": "Currency Symbol",
-      "type": "text",
-      "description": "Display symbol for amounts (for example R$, $, EUR).",
-      "default": "R$",
-      "required": false
     }
   ],
   "data_capabilities": [
