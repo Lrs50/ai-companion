@@ -1,0 +1,124 @@
+{
+  "id": "finance",
+  "name": "Finance Sheet",
+  "description": "Connect any Google Sheet for expenses, income, and investments. Nebi learns your layout once, keeps widgets synced, and logs new entries from plain text.",
+  "pixel_icon": "assets/icon.png",
+  "sync_interval_minutes": 15,
+  "auth": {
+    "type": "oauth2",
+    "provider": "google",
+    "scopes": [
+      "https://www.googleapis.com/auth/spreadsheets"
+    ],
+    "optional": false
+  },
+  "config_fields": [
+    {
+      "key": "spreadsheet_url",
+      "label": "Google Sheet URL",
+      "type": "text",
+      "description": "Paste your Google Sheets link. Nebi inspects the layout once and reuses it on every sync.",
+      "default": "",
+      "required": false
+    },
+    {
+      "key": "currency_symbol",
+      "label": "Currency Symbol",
+      "type": "text",
+      "description": "Display symbol for amounts (for example R$, $, EUR).",
+      "default": "R$",
+      "required": false
+    }
+  ],
+  "data_capabilities": [
+    "transaction",
+    "sheet_profile",
+    "custom_section"
+  ],
+  "widgets": [
+    {
+      "id": "finance.balance",
+      "name": "Finance Overview",
+      "description": "Free balance (or total spent), In/Out, Next bill, Investments, and inline Quick Log with Nebi.",
+      "renderer": "custom",
+      "default_w": 5,
+      "default_h": 4,
+      "min_w": 4,
+      "min_h": 3,
+      "config_schema": {
+        "period": {
+          "type": "select",
+          "label": "Period",
+          "options": ["Month", "30d", "All"],
+          "default": "Month"
+        }
+      }
+    },
+    {
+      "id": "finance.by_category",
+      "name": "Spending Breakdown",
+      "description": "Top spending, future bills, or investments grouped by category or account.",
+      "renderer": "breakdown",
+      "default_w": 4,
+      "default_h": 3,
+      "min_w": 3,
+      "min_h": 2,
+      "config_schema": {
+        "group_by": {
+          "type": "select",
+          "label": "Group by",
+          "options": ["Category", "Account", "Future", "Investments"],
+          "default": "Category"
+        }
+      }
+    },
+    {
+      "id": "finance.cashflow",
+      "name": "Monthly Trend",
+      "description": "Monthly income vs. spending trend, or daily spending pace when your sheet tracks dates.",
+      "renderer": "chart",
+      "default_w": 5,
+      "default_h": 3,
+      "min_w": 4,
+      "min_h": 2,
+      "config_schema": {
+        "view": {
+          "type": "select",
+          "label": "View",
+          "options": ["Monthly", "Pace"],
+          "default": "Monthly"
+        }
+      }
+    },
+    {
+      "id": "finance.highlights",
+      "name": "Sheet Highlights",
+      "description": "Extra sections Nebi discovered in your sheet, styled using Nebi's chosen layout.",
+      "renderer": "custom",
+      "default_w": 4,
+      "default_h": 3,
+      "min_w": 3,
+      "min_h": 2,
+      "config_schema": {}
+    },
+    {
+      "id": "finance.recent",
+      "name": "Transactions",
+      "description": "Latest synced entries filtered by all, expenses, future, income, investments, or pending.",
+      "renderer": "list",
+      "default_w": 4,
+      "default_h": 3,
+      "min_w": 3,
+      "min_h": 2,
+      "config_schema": {
+        "filter": {
+          "type": "select",
+          "label": "Filter",
+          "options": ["All", "Expenses", "Future", "Income", "Investments", "Pending"],
+          "default": "All"
+        }
+      }
+    }
+  ],
+  "companion_states": []
+}
