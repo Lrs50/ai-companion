@@ -2,8 +2,6 @@ import logging
 from datetime import datetime, timedelta
 from typing import Literal
 
-from pydantic import BaseModel
-
 from ai_companion.domain.agent import ToolExecutionResult
 from ai_companion.domain.errors import NotFoundError, ValidationError
 from ai_companion.domain.extensions import (
@@ -19,65 +17,20 @@ from ai_companion.domain.extensions import (
     StoredWorldStateSlice,
     UpdateExtensionConfigRequest,
     UserExtensionRowData,
-    UserExtensionState,
     WidgetActionResponse,
     WidgetDataResponse,
 )
-from ai_companion.domain.sdk import BreakdownWidget, ChartWidget, KpiWidget, ListWidget
+from ai_companion.services.extensions_helpers import (
+    _is_payload_empty,
+    _serialize_widget_payload,
+    _to_public_state,
+    build_extension_capabilities,
+)
 
 logger = logging.getLogger(__name__)
 
 _SYNC_ERROR_MESSAGE = "Could not sync right now. Try again in a moment."
 _WIDGET_ERROR_MESSAGE = "Could not load this widget right now."
-
-
-def _to_public_state(
-    extension_id: str,
-    row: UserExtensionRowData | None,
-    cipher: SecretCipher,
-) -> UserExtensionState:
-    if row is None:
-        return UserExtensionState(extension_id=extension_id)
-
-    secret_keys: list[str] = []
-    if row.secrets_encrypted:
-        try:
-            secret_keys = sorted(cipher.decrypt_dict(row.secrets_encrypted).keys())
-        except Exception:
-            secret_keys = []
-
-    return UserExtensionState(
-        extension_id=extension_id,
-        enabled=row.enabled,
-        config=dict(row.config_json),
-        configured_secret_keys=secret_keys,
-        oauth_connected=bool(row.oauth_encrypted),
-        oauth_expires_at=row.oauth_expires_at,
-        sync_status=row.sync_status,
-        last_error=_SYNC_ERROR_MESSAGE if row.sync_status == "error" else None,
-        last_synced_at=row.last_synced_at,
-    )
-
-
-def _is_payload_empty(payload: object) -> bool:
-    if isinstance(payload, ListWidget):
-        return len(payload.items) == 0
-    if isinstance(payload, BreakdownWidget):
-        return len(payload.items) == 0
-    if isinstance(payload, ChartWidget):
-        return len(payload.labels) == 0 or len(payload.series) == 0
-    if isinstance(payload, KpiWidget):
-        return not payload.value.strip()
-    return False
-
-
-def _serialize_widget_payload(payload: object) -> dict[str, object]:
-    if isinstance(payload, BaseModel):
-        dumped = payload.model_dump(mode="json")
-        return {str(k): v for k, v in dumped.items()}
-    if isinstance(payload, dict):
-        return {str(k): v for k, v in payload.items()}
-    return {"value": payload}
 
 
 class ExtensionService:
@@ -117,6 +70,7 @@ class ExtensionService:
             state=_to_public_state(ext.manifest.id, row, self._cipher),
             oauth_configured=oauth_configured,
             asset_base_url=f"/api/extensions/{ext.manifest.id}/assets",
+            capabilities=build_extension_capabilities(ext),
         )
 
     async def list_catalog(self, *, user_id: str) -> list[ExtensionCatalogItem]:

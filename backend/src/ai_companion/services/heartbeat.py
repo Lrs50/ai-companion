@@ -113,9 +113,9 @@ class HeartbeatService:
         if fallback is not None:
             return fallback
         return CompanionProfile(
-            id="nebi",
-            name="Nebi",
-            personality_md="You are Nebi, an observant, helpful companion.",
+            id="default",
+            name="Companion",
+            personality_md="You are an observant, helpful desktop companion.",
             asset_base_url="/api/companions/nebi/assets",
             manifest_json={},
         )
