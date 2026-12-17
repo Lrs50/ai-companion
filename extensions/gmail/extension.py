@@ -105,6 +105,7 @@ async def sync_gmail(ctx: ExtensionContext, now: datetime) -> None:
         return
     messages = list_body.get("messages")
     if not isinstance(messages, list):
+        await ctx.records.replace_type("email", [])
         return
 
     records: list[RecordInput] = []
@@ -150,13 +151,13 @@ async def sync_gmail(ctx: ExtensionContext, now: datetime) -> None:
             )
         )
 
-    await ctx.records.upsert_many(records)
+    await ctx.records.replace_type("email", records)
 
 
 @summarize
 async def summarize_gmail(ctx: ExtensionContext, now: datetime) -> WorldStateSlice:
     _ = now
-    emails = await ctx.records.query(record_type="email", limit=30)
+    emails = await ctx.records.query(record_type="email", limit=30, order="desc")
     emails.sort(key=lambda r: r.occurred_at, reverse=True)
     unread = [e for e in emails if bool(e.payload.get("unread"))]
     if not unread:
@@ -189,7 +190,7 @@ async def inbox_widget(
         )
 
     filter_mode = str(config.get("filter") or "Unread")
-    emails = await ctx.records.query(record_type="email", limit=30)
+    emails = await ctx.records.query(record_type="email", limit=30, order="desc")
     emails.sort(key=lambda r: r.occurred_at, reverse=True)
 
     if filter_mode == "Unread":
@@ -232,7 +233,7 @@ async def unread_kpi_widget(
             delta_tone="neutral",
         )
 
-    emails = await ctx.records.query(record_type="email", limit=50)
+    emails = await ctx.records.query(record_type="email", limit=50, order="desc")
     unread_count = sum(1 for e in emails if bool(e.payload.get("unread")))
     return KpiWidget(
         value=str(unread_count),
