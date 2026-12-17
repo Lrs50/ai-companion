@@ -262,6 +262,7 @@ class ExtensionCatalogItem(BaseModel):
     state: UserExtensionState
     oauth_configured: bool = False
     asset_base_url: str
+    capabilities: list[str] = Field(default_factory=list)
 
 
 class UpdateExtensionConfigRequest(BaseModel):

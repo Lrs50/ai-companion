@@ -70,6 +70,7 @@ export interface ExtensionCatalogItem {
   state: UserExtensionState;
   oauth_configured: boolean;
   asset_base_url: string;
+  capabilities: string[];
 }
 
 export interface ExtensionSyncResult {

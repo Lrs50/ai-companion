@@ -16,8 +16,8 @@ import { formatMinutesHHMM } from "../skyline/celestial";
 
 interface TopBarProps {
   user: User;
-  activeView?: "dashboard" | "chat";
-  onSelectView?: (view: "dashboard" | "chat") => void;
+  activeView?: "dashboard" | "chat" | "extensions";
+  onSelectView?: (view: "dashboard" | "chat" | "extensions") => void;
   companionName?: string;
   spaces: DashboardSpace[];
   activeSpaceId: string | null;
@@ -134,14 +134,26 @@ export function TopBar({
           <button
             type="button"
             onClick={() => onSelectView?.("chat")}
-            aria-current={!isDashboard ? "page" : undefined}
+            aria-current={activeView === "chat" ? "page" : undefined}
             className={`h-full px-2.5 border-b-2 text-[13px] font-medium flex items-center whitespace-nowrap transition-colors cursor-pointer ${
-              !isDashboard
+              activeView === "chat"
                 ? "border-accent text-ink-primary"
                 : "border-transparent text-ink-secondary hover:text-ink-primary"
             }`}
           >
             Chat
+          </button>
+          <button
+            type="button"
+            onClick={() => onSelectView?.("extensions")}
+            aria-current={activeView === "extensions" ? "page" : undefined}
+            className={`h-full px-2.5 border-b-2 text-[13px] font-medium flex items-center whitespace-nowrap transition-colors cursor-pointer ${
+              activeView === "extensions"
+                ? "border-accent text-ink-primary"
+                : "border-transparent text-ink-secondary hover:text-ink-primary"
+            }`}
+          >
+            Extensions
           </button>
         </nav>
 
@@ -304,22 +316,24 @@ export function TopBar({
           {isPreviewTime && <span className="text-accent">PREVIEW</span>}
         </span>
 
+        {(isDashboard || activeView === "extensions") &&
+          hasSyncableExtensions &&
+          onSyncAllExtensions && (
+            <button
+              type="button"
+              onClick={onSyncAllExtensions}
+              disabled={syncingExtensions}
+              aria-label="Sync all extensions"
+              title="Sync all enabled extensions"
+              className="h-7 px-2.5 rounded-[4px] bg-surface border border-border-strong text-ink-primary hover:bg-hover active:scale-[0.98] text-[12px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${syncingExtensions ? "animate-spin" : ""}`} />
+              <span>{syncingExtensions ? "Syncing..." : "Sync all"}</span>
+            </button>
+          )}
+
         {isDashboard && (
           <>
-            {hasSyncableExtensions && onSyncAllExtensions && (
-              <button
-                type="button"
-                onClick={onSyncAllExtensions}
-                disabled={syncingExtensions}
-                aria-label="Sync all extensions"
-                title="Sync all enabled extensions"
-                className="h-7 px-2.5 rounded-[4px] bg-surface border border-border-strong text-ink-primary hover:bg-hover active:scale-[0.98] text-[12px] font-medium flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-60"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${syncingExtensions ? "animate-spin" : ""}`} />
-                <span>{syncingExtensions ? "Syncing..." : "Sync all"}</span>
-              </button>
-            )}
-
             <button
               type="button"
               onClick={onOpenCatalog}
