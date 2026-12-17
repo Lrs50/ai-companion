@@ -42,6 +42,18 @@ extensions/<id>/
   `ctx.oauth.access_token()`, `ctx.companion`, and `ctx.now()`.
 - Keep `WorldStateSlice` summaries concise (~100–200 tokens); expose deeper
   drill-downs and safe writes via `@agent_tool`.
+- **Keep code structural, never hardcoded to user wording:** Never embed language- or
+  sheet-specific keyword dictionaries in `extension.py` to guess user semantics. Deduce
+  user-specific labels once via the companion and store them in the saved Blueprint; use
+  pure structural signals (formulas, data types, empty boundaries) in Python.
+- **Design `@agent_tool`s for fast, safe execution:** Keep tool parameters flat and
+  compact (avoid deeply nested JSON DSLs that cause models to loop or time out), and
+  return explicit, non-ambiguous errors on mismatch so the companion reports the issue
+  instead of retrying blind writes.
+- **Preserve data fidelity:** Keep numeric signs intact through parsing and aggregation
+  (negative values may be refunds, splits, or adjustments), sort activity queries
+  explicitly by recency rather than assuming store order, and never fabricate dates when
+  a source does not provide them.
 
 ## 3. Design Principles: Config, Widgets & AI-Native Reuse
 
@@ -50,10 +62,10 @@ extensions/<id>/
   as a form inside a dashboard widget. Widgets exist strictly for glanceable insight or
   recurring daily actions.
 - **Keep every widget distinct and scannable:** Each widget should serve one clear role
-  without duplicating sibling widgets. Prefer compact view/filter controls inside a single
-  widget over multiplying similar cards, keep header labels concise so titles do not
-  truncate, and render an honest empty state instead of placeholder values before data is
-  connected.
+  without duplicating sibling widgets. Prefer compact view/filter controls or an inline
+  capture bar inside a primary overview card over dedicating a whole card to a single
+  input, keep header labels concise so titles do not truncate, and render honest empty
+  states instead of placeholder values.
 - **Discovery-first blueprint—investigate once, reuse until drift:** When integrating with
   variable or human-authored sources (sheets, notes, boards, folders), never hardcode
   user-language labels or force users to reformat their source:
@@ -64,8 +76,10 @@ extensions/<id>/
   2. **Progressive binding (3 tiers):** Define a **bare minimum** (the smallest useful slice
      so widgets always work and degrade cleanly when optional data is absent), **optional
      enrichments** that light up automatically when present, and an **unmapped/custom lane**
-     so important user-specific sections aren't discarded (synced to `WorldStateSlice` and
-     an optional highlights surface).
+     so important user-specific sections aren't discarded—let the companion pick once from
+     a small set of curated presentation presets (e.g. `summary_breakdown`, `progress`,
+     `stat_grid`, `list`) plus headline KPI labels so extra sections render natively at
+     zero runtime LLM cost.
   3. **Deterministic runtime:** Run `@sync`, `@summarize`, widgets, and safe writes from the
      saved Blueprint with zero LLM cost; on structural drift, pause blind writes and surface
      a one-click path for the companion to re-investigate.
