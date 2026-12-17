@@ -120,7 +120,19 @@ async def sync_google_tasks(ctx: ExtensionContext, now: datetime) -> None:
                 )
             )
 
-    await ctx.records.upsert_many(list_records + task_records)
+    await ctx.records.replace_type("task_list", list_records)
+    existing_tasks = await ctx.records.query(record_type="task", limit=500)
+    local_tasks = [
+        RecordInput(
+            record_type="task",
+            external_id=row.external_id,
+            occurred_at=row.occurred_at,
+            payload=dict(row.payload),
+        )
+        for row in existing_tasks
+        if str(row.payload.get("source") or "local") == "local"
+    ]
+    await ctx.records.replace_type("task", task_records + local_tasks)
 
 
 @summarize
