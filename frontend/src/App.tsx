@@ -400,6 +400,19 @@ export function App() {
     [chat],
   );
 
+  const handleAskCompanion = useCallback(
+    (prompt: string) => {
+      const trimmed = prompt.trim();
+      if (!trimmed) {
+        return;
+      }
+      chat.dismissSuggestFullChat();
+      setDashboardChatMode("drawer");
+      void handleSendQuickChat(trimmed, { surface: "chat_page" });
+    },
+    [chat, handleSendQuickChat],
+  );
+
   const handleCreateTalk = useCallback(async () => {
     await chat.createNewThread();
   }, [chat]);
@@ -657,6 +670,7 @@ export function App() {
                 extensions={extensions}
                 extensionRefreshVersion={extensionRefreshVersion}
                 onExtensionSynced={refreshExtensions}
+                onAskCompanion={handleAskCompanion}
                 spaceName={activeSpace?.name ?? "Home"}
                 customizeMode={customizeMode}
                 memories={memories}

@@ -28,6 +28,7 @@ export interface ChartWidgetPayload {
   labels: string[];
   series: ChartSeriesPayload[];
   summary?: string | null;
+  value_prefix?: string | null;
   empty_message?: string | null;
 }
 
@@ -69,6 +70,7 @@ export interface CustomWidgetProps<TData = Record<string, unknown>> {
     payload: Record<string, unknown>,
   ) => Promise<Record<string, unknown>>;
   refresh: () => Promise<void>;
+  askCompanion?: (prompt: string) => void;
 }
 
 export interface ExtensionFrontendModule {

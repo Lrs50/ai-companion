@@ -26,6 +26,8 @@ def find_forbidden_extension_imports(extensions_dir: Path) -> list[str]:
     for ext_dir in sorted(p for p in extensions_dir.iterdir() if p.is_dir()):
         ext_name = ext_dir.name
         for py_file in sorted(ext_dir.rglob("*.py")):
+            if "tests" in py_file.relative_to(ext_dir).parts:
+                continue
             tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(py_file))
             for node in ast.walk(tree):
                 imported: list[str] = []

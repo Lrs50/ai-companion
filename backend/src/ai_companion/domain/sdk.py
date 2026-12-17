@@ -37,6 +37,7 @@ class ChartWidget(BaseModel):
     labels: list[str] = Field(default_factory=list)
     series: list[ChartSeries] = Field(default_factory=list)
     summary: str | None = None
+    value_prefix: str | None = None
     empty_message: str | None = None
 
 
@@ -144,6 +145,14 @@ class ExtensionHttpClient(Protocol):
         json_body: dict[str, object] | None = None,
     ) -> HttpResponse: ...
 
+    async def put(
+        self,
+        url: str,
+        *,
+        headers: dict[str, str] | None = None,
+        json_body: dict[str, object] | None = None,
+    ) -> HttpResponse: ...
+
     async def patch(
         self,
         url: str,
@@ -240,7 +249,11 @@ def summarize[F: Callable[..., object]](fn: F) -> F:
     return fn
 
 
-def widget(widget_id: str) -> Callable[[Callable[..., object]], Callable[..., object]]:
+class _HookDecorator(Protocol):
+    def __call__[F: Callable[..., object]](self, fn: F) -> F: ...
+
+
+def widget(widget_id: str) -> _HookDecorator:
     def decorator[F: Callable[..., object]](fn: F) -> F:
         setattr(fn, SDK_HOOK_ATTR, HookMetadata(kind="widget", name=widget_id))
         return fn
@@ -248,7 +261,7 @@ def widget(widget_id: str) -> Callable[[Callable[..., object]], Callable[..., ob
     return decorator
 
 
-def widget_action(action_name: str) -> Callable[[Callable[..., object]], Callable[..., object]]:
+def widget_action(action_name: str) -> _HookDecorator:
     def decorator[F: Callable[..., object]](fn: F) -> F:
         setattr(fn, SDK_HOOK_ATTR, HookMetadata(kind="widget_action", name=action_name))
         return fn

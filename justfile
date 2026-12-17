@@ -3,10 +3,11 @@ set windows-shell := ["powershell.exe", "-NoLogo", "-Command"]
 verify: verify-backend verify-frontend
 
 verify-backend:
-    cd backend; uv run ruff check .
-    cd backend; uv run ruff format --check .
+    cd backend; uv run ruff check . ../extensions
+    cd backend; uv run ruff format --check . ../extensions
     cd backend; uv run lint-imports
     cd backend; uv run mypy src tests
+    uv run --project backend mypy --config-file backend/pyproject.toml --explicit-package-bases extensions
     cd backend; uv run pytest -q
 
 verify-frontend:

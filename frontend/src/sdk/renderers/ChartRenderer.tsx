@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { ChartWidgetPayload, SeriesTone } from "../types";
 
 const SERIES_COLORS: Record<SeriesTone, string> = {
@@ -7,7 +8,16 @@ const SERIES_COLORS: Record<SeriesTone, string> = {
   lavender: "var(--color-chart-series-4)",
 };
 
+function formatChartValue(value: number, prefix?: string | null): string {
+  const formatted = value.toLocaleString("en-US", {
+    minimumFractionDigits: Number.isInteger(value) ? 0 : 2,
+    maximumFractionDigits: 2,
+  });
+  return prefix ? `${prefix} ${formatted}` : formatted;
+}
+
 export function ChartRenderer({ data }: { data: ChartWidgetPayload }) {
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
   const labels = data.labels ?? [];
   const series = data.series ?? [];
   const allValues = series.flatMap((s) => s.values);
@@ -15,13 +25,54 @@ export function ChartRenderer({ data }: { data: ChartWidgetPayload }) {
   const chartType = data.chart_type ?? "bar";
   const count = labels.length;
 
+  const activeIdx =
+    hoveredIdx !== null && hoveredIdx >= 0 && hoveredIdx < count ? hoveredIdx : null;
+  const activePct =
+    activeIdx !== null && count > 0
+      ? Math.min(82, Math.max(18, ((activeIdx + 0.5) / count) * 100))
+      : 50;
+
   return (
     <div className="flex-1 flex flex-col gap-2 min-h-0">
       {data.summary && (
         <p className="text-[12px] text-ink-secondary truncate tabular-nums">{data.summary}</p>
       )}
 
-      <div className="flex-1 min-h-[72px] rounded-[4px] bg-inset border border-border-subtle p-2 flex flex-col">
+      <div
+        className="relative flex-1 min-h-[72px] rounded-[4px] bg-inset border border-border-subtle p-2 flex flex-col"
+        onMouseLeave={() => setHoveredIdx(null)}
+      >
+        {activeIdx !== null && (
+          <div
+            role="tooltip"
+            style={{ left: `${activePct}%`, transform: "translateX(-50%)" }}
+            className="pointer-events-none absolute top-1.5 z-10 rounded-[4px] border border-border-strong bg-surface px-2 py-1 shadow-lg whitespace-nowrap"
+          >
+            <div className="text-[10px] font-semibold text-ink-primary mb-0.5">
+              {labels[activeIdx]}
+            </div>
+            <div className="flex flex-col gap-0.5">
+              {series.map((s) => (
+                <div
+                  key={s.name}
+                  className="flex items-center justify-between gap-2.5 text-[10px] tabular-nums"
+                >
+                  <span className="inline-flex items-center gap-1 text-ink-secondary">
+                    <span
+                      className="w-1.5 h-1.5 rounded-[2px] shrink-0"
+                      style={{ backgroundColor: SERIES_COLORS[s.tone ?? "primary"] }}
+                    />
+                    {s.name}
+                  </span>
+                  <span className="font-semibold text-ink-primary">
+                    {formatChartValue(s.values[activeIdx] ?? 0, data.value_prefix)}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         <svg
           viewBox="0 0 240 96"
           className="w-full flex-1 min-h-0 overflow-visible"
@@ -40,6 +91,18 @@ export function ChartRenderer({ data }: { data: ChartWidgetPayload }) {
               strokeWidth="1"
             />
           ))}
+
+          {activeIdx !== null && count > 0 && (
+            <rect
+              x={(activeIdx * 240) / count}
+              y="0"
+              width={240 / count}
+              height="94"
+              rx="2"
+              fill="var(--color-bg-hover)"
+              opacity="0.45"
+            />
+          )}
 
           {chartType === "bar" &&
             count > 0 &&
@@ -65,6 +128,7 @@ export function ChartRenderer({ data }: { data: ChartWidgetPayload }) {
                     height={height}
                     rx="1.5"
                     fill={SERIES_COLORS[s.tone ?? "primary"]}
+                    opacity={activeIdx === null || activeIdx === idx ? 1 : 0.5}
                   />
                 );
               });
@@ -93,12 +157,31 @@ export function ChartRenderer({ data }: { data: ChartWidgetPayload }) {
                 />
               );
             })}
+
+          {count > 0 &&
+            labels.map((label, idx) => (
+              <rect
+                key={`hit-${label}-${idx}`}
+                x={(idx * 240) / count}
+                y="0"
+                width={240 / count}
+                height="96"
+                fill="transparent"
+                className="cursor-pointer"
+                onMouseEnter={() => setHoveredIdx(idx)}
+              />
+            ))}
         </svg>
 
         {labels.length > 0 && (
           <div className="flex items-center justify-between gap-1 pt-1 text-[11px] text-ink-muted tabular-nums">
             {labels.map((label, idx) => (
-              <span key={`${label}-${idx}`} className="truncate">
+              <span
+                key={`${label}-${idx}`}
+                className={`truncate transition-colors ${
+                  activeIdx === idx ? "text-ink-primary font-medium" : ""
+                }`}
+              >
                 {label}
               </span>
             ))}

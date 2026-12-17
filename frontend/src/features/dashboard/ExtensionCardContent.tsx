@@ -29,6 +29,7 @@ interface ExtensionCardProps {
   customizeMode: boolean;
   refreshVersion: number;
   onExtensionSynced?: () => Promise<void>;
+  onAskCompanion?: (prompt: string) => void;
   onUpdateConfig: (cardId: string, config: CardConfig) => Promise<void>;
   onDeleteCard: (cardId: string) => Promise<void>;
 }
@@ -50,6 +51,7 @@ export function ExtensionCard({
   customizeMode,
   refreshVersion,
   onExtensionSynced,
+  onAskCompanion,
   onUpdateConfig,
   onDeleteCard,
 }: ExtensionCardProps) {
@@ -179,6 +181,7 @@ export function ExtensionCard({
         config={card.config.widget_config ?? {}}
         callAction={handleCallAction}
         refresh={loadData}
+        askCompanion={onAskCompanion}
       />
     );
   }

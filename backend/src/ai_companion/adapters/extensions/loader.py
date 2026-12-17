@@ -88,6 +88,11 @@ def load_extension_from_dir(extension_dir: Path) -> LoadedExtension:
                 )
             )
 
+    if manifest.pixel_icon and not (extension_dir / manifest.pixel_icon).is_file():
+        raise ValueError(
+            f"Extension '{manifest.id}' is missing declared pixel_icon '{manifest.pixel_icon}'."
+        )
+
     declared_widget_ids = {widget_decl.id for widget_decl in manifest.widgets}
     missing_handlers = declared_widget_ids - set(widget_handlers.keys())
     if missing_handlers:
@@ -95,6 +100,11 @@ def load_extension_from_dir(extension_dir: Path) -> LoadedExtension:
         raise ValueError(
             f"Extension '{manifest.id}' is missing @widget handler(s) for: {missing_str}"
         )
+
+    if sync_handler is None:
+        raise ValueError(f"Extension '{manifest.id}' must define a @sync handler.")
+    if summarize_handler is None:
+        raise ValueError(f"Extension '{manifest.id}' must define a @summarize handler.")
 
     return LoadedExtension(
         manifest=manifest,

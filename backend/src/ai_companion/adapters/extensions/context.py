@@ -71,6 +71,15 @@ class HostExtensionHttpClient:
     ) -> HttpResponse:
         return await self._request("POST", url, headers=headers, json_body=json_body)
 
+    async def put(
+        self,
+        url: str,
+        *,
+        headers: dict[str, str] | None = None,
+        json_body: dict[str, object] | None = None,
+    ) -> HttpResponse:
+        return await self._request("PUT", url, headers=headers, json_body=json_body)
+
     async def patch(
         self,
         url: str,
