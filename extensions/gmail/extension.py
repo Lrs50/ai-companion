@@ -151,7 +151,27 @@ async def sync_gmail(ctx: ExtensionContext, now: datetime) -> None:
             )
         )
 
+    existing_rows = await ctx.records.query(record_type="email", limit=100)
+    existing_ids = {row.external_id for row in existing_rows}
     await ctx.records.replace_type("email", records)
+
+    if existing_ids:
+        new_unread = [
+            rec
+            for rec in records
+            if rec.external_id not in existing_ids and bool(rec.payload.get("unread"))
+        ]
+        for rec in new_unread[:5]:
+            await ctx.events.emit(
+                "email_received",
+                {
+                    "message_id": rec.external_id,
+                    "sender": str(rec.payload.get("sender") or ""),
+                    "subject": str(rec.payload.get("subject") or ""),
+                    "snippet": str(rec.payload.get("snippet") or "")[:200],
+                    "received_at": rec.occurred_at.isoformat(),
+                },
+            )
 
 
 @summarize

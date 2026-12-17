@@ -3,7 +3,7 @@
   "name": "Gmail",
   "description": "Priority inbox digest, unread count, and safe email drafts.",
   "pixel_icon": "assets/icon.png",
-  "sync_interval_minutes": 10,
+  "sync_interval_minutes": 5,
   "auth": {
     "type": "oauth2",
     "provider": "google",
@@ -23,6 +23,7 @@
     }
   ],
   "data_capabilities": ["email"],
+  "events": ["email_received"],
   "widgets": [
     {
       "id": "gmail.inbox",
